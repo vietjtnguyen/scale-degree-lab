@@ -1,3 +1,4 @@
+import {setupPanels} from './panels.mjs';
 const BASE='https://cdn.jsdelivr.net/npm/@coderline/alphatab@1.9.0/dist/';
 const $=id=>document.getElementById(id);
 import {mod,COLORS,STEPS,LETTERS,NATURAL,TONICS,MINOR,ROOTS,makeKey,degree,pitchName,color,tuningForInput} from './theory.mjs';
@@ -31,9 +32,11 @@ $('score').addEventListener('pointermove',e=>{if(e.pointerType!=='touch')scoreHi
 $('score').addEventListener('click',e=>scoreHit(e,true));$('score').addEventListener('pointerleave',restoreSelection);
 for(const id of ['piano','guitar']){const el=$(id);const hit=e=>{const target=e.target.closest('[data-midi]');return target?Number(target.dataset.midi):null};el.addEventListener('pointermove',e=>{if(e.pointerType==='touch')return;const m=hit(e);if(m!==null)setSelection([m]);else restoreSelection()});el.addEventListener('pointerleave',restoreSelection);el.addEventListener('click',e=>{const m=hit(e);if(m!==null){pinned=[m];pinnedBeat=null;setSelection(pinned)}})}
 $('file').disabled=true;
+let scoreScale=1;
+await setupPanels({onScoreScale(scale){if(scoreScale===scale)return;scoreScale=scale;if(api){api.settings.display.scale=scale;api.updateSettings();if(score)api.render()}}});
 try{
   alphaTab=await import(BASE+'alphaTab.min.mjs');
-  api=new alphaTab.AlphaTabApi($('score'),{core:{engine:'svg',fontDirectory:BASE+'font/',useWorkers:false,enableLazyLoading:false,includeNoteBounds:true},player:{enablePlayer:false}});
+  api=new alphaTab.AlphaTabApi($('score'),{core:{engine:'svg',fontDirectory:BASE+'font/',useWorkers:false,enableLazyLoading:false,includeNoteBounds:true},display:{scale:scoreScale},player:{enablePlayer:false}});
   api.postRenderFinished.on(collectGeometry);
   api.error.on(e=>status('Notation engine: '+(e?.message??String(e)),true));
   $('file').disabled=false;$('example').disabled=false;

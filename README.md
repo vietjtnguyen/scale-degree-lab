@@ -1,6 +1,6 @@
 # Scale Degree Lab
 
-The original editable learning sandbox remains in `index.html`. The read-only import experiment lives in `import.html` on main. The published gh-pages branch is deliberately unchanged.
+The original editable learning sandbox remains in `index.html`. The read-only import experiment lives in `import.html` on main. The gh-pages branch is the published snapshot of main.
 
 ## Run the development version
 
@@ -8,12 +8,17 @@ Clone the repository, check out main, then run:
 
     python3 -m http.server 8000
 
-Open http://localhost:8000/import.html. The browser needs access to jsDelivr for alphaTab 1.9.0 and its font. No build step, server-side parsing, or score upload is required. Select the built-in rhythm example or a local MusicXML (.musicxml, .xml, .mxl), Guitar Pro (.gp3–.gp8, .gpx, .gp), or alphaTex file. The selected importer determines whether a specific file is supported.
+Open http://localhost:8000/import.html. The browser needs access to jsDelivr for alphaTab 1.9.0, its font, and Dockview 8.8.2. No build step, server-side parsing, or score upload is required. Select the built-in rhythm example or a local MusicXML (.musicxml, .xml, .mxl), Guitar Pro (.gp3–.gp8, .gpx, .gp), or alphaTex file. The selected importer determines whether a specific file is supported.
+
+## Panel workspace
+
+Dockview provides resizable split groups, draggable tabs, maximize/restore and layout serialization. Add closed views with the toolbar, choose docking direction, change the view in a panel (swap if already open), and set its scale. Layout and panel zoom are stored locally in the browser; Reset layout restores the defaults. Phones start with tabbed views, desktops with split views. Each view is a singleton because the notation renderer and synchronized DOM bindings currently have one instance; duplicate views are deliberately not supported. A failed Dockview load falls back to stacked views. The original editable sandbox is unchanged.
 
 ## Architecture
 
 - alphaTab is the canonical imported score and engraving engine: Score / Track / Staff / Bar / Voice / Beat / Note. Preserve this hierarchy, rhythmic information and relationships rather than quantizing to the old quarter-note slot array.
 - import-workspace.mjs is the adapter and interaction controller. It uses the documented bounds lookup after rendering to link noteheads/tab numbers with concert-pitch instrument projections.
+- panels.mjs owns the Dockview adapter, singleton view mounting and local layout persistence; musical state remains in import-workspace.mjs.
 - theory.mjs is the independent pitch-class, key/mode, spelling and tuning module. The analysis key is a view state, not a mutation of the score's written key. Chromatic pitches currently get a neutral color, and readout spelling is derived from the analysis key rather than guaranteed to match the source accidental.
 - index.html is the original prototype, intentionally unchanged.
 

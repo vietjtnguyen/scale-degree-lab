@@ -3,7 +3,7 @@ import {instrumentSize} from './panel-sizing.mjs';
 // Each current view is a singleton: move its DOM, never clone its renderer.
 const CDN='https://cdn.jsdelivr.net/npm/dockview@8.8.2/';
 const STORAGE='scale-degree-lab.dock.v1';
-const VIEWS={notation:'Imported notation',grand:'Grand staff',gstaff:'Guitar staff', 'source-tab':'Imported tab','inferred-tab':'Inferred tab',piano:'Piano',guitar:'Guitar fretboard'};
+const VIEWS={notation:'Source score',grand:'Grand staff',gstaff:'Guitar staff', 'inferred-tab':'Inferred tab',piano:'Piano',guitar:'Guitar fretboard'};
 const isScoreView=v=>v!=='piano'&&v!=='guitar';
 const ZOOMS=[50,75,100,125,150,200];
 const $=id=>document.getElementById(id);
@@ -92,6 +92,11 @@ export async function setupPanels({onScoreScale}){
       this.api=params.api;this.id=this.api.id;
       const claimed=new Set([...panels.values()].map(p=>p.view));
       const wanted=params.params?.view;
+      // Restore old layouts with a temporary placeholder; consolidate after fromJSON.
+      if(wanted==='source-tab'){
+        this.view=wanted;this.zoom=validZoom(params.params?.zoom);this.fit=params.params?.fit!==false;
+        panels.set(this.id,this);this.body.textContent='Migrating source view…';return;
+      }
       this.view=validView(wanted)&&!claimed.has(wanted)?wanted:Object.keys(VIEWS).find(v=>!claimed.has(v));
       if(!this.view)throw Error('No unused view for panel');
       this.zoom=validZoom(params.params?.zoom);
@@ -100,7 +105,7 @@ export async function setupPanels({onScoreScale}){
     }
     dispose(){
       this.resizeObserver.disconnect();this.viewObserver.disconnect();
-      if(this.view&&this.body.contains(views.get(this.view)))parking.append(views.get(this.view));
+      if(views.has(this.view)&&this.body.contains(views.get(this.view)))parking.append(views.get(this.view));
       panels.delete(this.id);refreshAdd();
     }
   }
@@ -110,15 +115,25 @@ export async function setupPanels({onScoreScale}){
     const position=reference?{referencePanel:reference.id,direction}:undefined;
     return api.addPanel({id,component:'music-view',title:VIEWS[view],params:{view,zoom:100,fit:true},renderer:'always',position});
   }
+  function consolidateSource(){
+    for(const p of [...panels.values()]){
+      if(p.view!=='source-tab')continue;
+      if([...panels.values()].some(x=>x.view==='notation')){
+        api.removePanel(api.getPanel(p.id));
+      }else{
+        p.view='notation';mount(p);p.api.updateParameters(parameters(p));
+      }
+    }
+  }
   function defaults(){
     restoring=true;
     try{
       api.clear();
       const notation=add('notation');
       if(matchMedia('(max-width:700px)').matches){
-        for(const view of ['grand','gstaff','source-tab','inferred-tab','piano','guitar'])add(view,'within',notation);notation.api.setActive();
+        for(const view of ['grand','gstaff','inferred-tab','piano','guitar'])add(view,'within',notation);notation.api.setActive();
       }else{
-        for(const view of ['grand','gstaff','source-tab','inferred-tab'])add(view,'within',notation);notation.api.setActive();
+        for(const view of ['grand','gstaff','inferred-tab'])add(view,'within',notation);notation.api.setActive();
         const piano=add('piano','below',notation);add('guitar','right',piano);
       }
     }finally{restoring=false;refreshAdd();save()}
@@ -132,7 +147,7 @@ export async function setupPanels({onScoreScale}){
     api=library.createDockview(host,{theme:library.themeLight,defaultRenderer:'always',createComponent:()=>new Panel()});
     restoring=true;
     let loaded=false;
-    try{const raw=localStorage.getItem(STORAGE);if(raw){api.fromJSON(JSON.parse(raw));loaded=true}}catch{announce('Saved layout could not be restored; using defaults.')}
+    try{const raw=localStorage.getItem(STORAGE);if(raw){api.fromJSON(JSON.parse(raw));consolidateSource();loaded=true}}catch{announce('Saved layout could not be restored; using defaults.')}
     restoring=false;
     if(!loaded)defaults();
     api.onDidLayoutChange(save);

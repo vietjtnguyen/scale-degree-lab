@@ -3,7 +3,8 @@ import {instrumentSize} from './panel-sizing.mjs';
 // Each current view is a singleton: move its DOM, never clone its renderer.
 const CDN='https://cdn.jsdelivr.net/npm/dockview@8.8.2/';
 const STORAGE='scale-degree-lab.dock.v1';
-const VIEWS={notation:'Imported notation',piano:'Piano',guitar:'Guitar fretboard'};
+const VIEWS={notation:'Imported notation',grand:'Grand staff',gstaff:'Guitar staff', 'source-tab':'Imported tab','inferred-tab':'Inferred tab',piano:'Piano',guitar:'Guitar fretboard'};
+const isScoreView=v=>v!=='piano'&&v!=='guitar';
 const ZOOMS=[50,75,100,125,150,200];
 const $=id=>document.getElementById(id);
 const validView=v=>Object.prototype.hasOwnProperty.call(VIEWS,v);
@@ -23,7 +24,7 @@ export async function setupPanels({onScoreScale}){
     $('add-panel').disabled=!free;$('add-view').disabled=!free;
   }
   function updateControls(p){
-    const isScore=p.view==='notation';
+    const isScore=isScoreView(p.view);
     p.fitControl.hidden=isScore;
     p.fitInput.checked=p.fit;
     p.zoomSelect.disabled=!isScore&&p.fit;
@@ -31,7 +32,7 @@ export async function setupPanels({onScoreScale}){
   }
   function applyScale(p){
     updateControls(p);
-    if(p.view==='notation'){onScoreScale(p.zoom/100);return}
+    if(isScoreView(p.view)){onScoreScale(p.view,p.zoom/100);return}
     const node=views.get(p.view),viewport=node.querySelector('.scroll'),svg=viewport?.querySelector('svg');
     if(!svg)return;
     const {width:w,height:h}=svg.viewBox.baseVal;
@@ -43,7 +44,7 @@ export async function setupPanels({onScoreScale}){
   }
   function observe(p){
     p.resizeObserver.disconnect();p.viewObserver.disconnect();
-    if(p.view==='notation')return;
+    if(isScoreView(p.view))return;
     const viewport=views.get(p.view).querySelector('.scroll');
     p.resizeObserver.observe(viewport);
     p.viewObserver.observe(viewport.querySelector('svg'),{attributes:true,attributeFilter:['viewBox']});
@@ -115,8 +116,9 @@ export async function setupPanels({onScoreScale}){
       api.clear();
       const notation=add('notation');
       if(matchMedia('(max-width:700px)').matches){
-        add('piano','within',notation);add('guitar','within',notation);notation.api.setActive();
+        for(const view of ['grand','gstaff','source-tab','inferred-tab','piano','guitar'])add(view,'within',notation);notation.api.setActive();
       }else{
+        for(const view of ['grand','gstaff','source-tab','inferred-tab'])add(view,'within',notation);notation.api.setActive();
         const piano=add('piano','below',notation);add('guitar','right',piano);
       }
     }finally{restoring=false;refreshAdd();save()}

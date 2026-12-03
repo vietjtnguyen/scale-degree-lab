@@ -15,15 +15,15 @@ for(let m=40;m<=82;m++)for(let n=40;n<=82;n++){
 }
 
 // A small model double exercises projection wiring without an engraving engine.
-class Score{constructor(){this.masterBars=[];this.tracks=[]}addMasterBar(b){this.masterBars.push(b)}addTrack(t){this.tracks.push(t)}finish(){}}
+class Score{constructor(){this.masterBars=[];this.tracks=[]}addMasterBar(b){b.score=this;b.index=this.masterBars.length;this.masterBars.push(b)}addTrack(t){this.tracks.push(t)}finish(){}}
 class Track{constructor(){this.staves=[]}addStaff(s){this.staves.push(s)}}
 class Staff{constructor(){this.bars=[];this.stringTuning={tunings:[]}}addBar(b){this.bars.push(b)}}
 class Bar{constructor(){this.voices=[]}addVoice(v){this.voices.push(v)}}
 class Voice{constructor(){this.beats=[]}addBeat(b){this.beats.push(b)}}
 class Beat{constructor(){this.notes=[]}addNote(n){this.notes.push(n)}}
 class Note{}
-const model={Score,Track,Staff,Bar,Voice,Beat,Note,MasterBar:class{},Clef:{G2:1,F4:2},Duration:{Whole:1}};
-const source={masterBars:[{timeSignatureNumerator:3,timeSignatureDenominator:4,keySignature:1}],tracks:[{staves:[{tuning:t,capo:0,transpositionPitch:0,bars:[{voices:[{beats:[{duration:4,dots:1,displayStart:0,notes:[{realValue:64,isStringed:true,string:5,fret:5},{realValue:55,isStringed:true,string:4,fret:0}]},{duration:8,displayStart:1440,notes:[]}]}]}]}]}]};
+const model={Score,Track,Staff,Bar,Voice,Beat,Note,MasterBar:class{get keySignature(){return this.score.tracks[0].staves[0].bars[this.index].keySignature}set keySignature(v){this.score.tracks[0].staves[0].bars[this.index].keySignature=v}get keySignatureType(){return this.score.tracks[0].staves[0].bars[this.index].keySignatureType}set keySignatureType(v){this.score.tracks[0].staves[0].bars[this.index].keySignatureType=v}},Clef:{G2:1,F4:2},Duration:{Whole:1}};
+const source={masterBars:[{timeSignatureNumerator:3,timeSignatureDenominator:4,keySignature:1}],tracks:[{staves:[{tuning:t,capo:0,transpositionPitch:0,bars:[{keySignature:1,keySignatureType:0,voices:[{beats:[{duration:4,dots:1,displayStart:0,notes:[{realValue:64,isStringed:true,string:5,fret:5},{realValue:55,isStringed:true,string:4,fret:0}]},{duration:8,displayStart:1440,notes:[]}]}]}]}]}]};
 const before=JSON.stringify(source);
 const grand=buildProjection(model,source,0,'grand',t,{}).score.tracks[0].staves;
 assert.equal(grand.length,2);
@@ -44,3 +44,8 @@ assert.equal(inferred.bars[0].voices[0].beats[0].notes[0].fret,2);
 assert.equal(JSON.stringify(source),before);
 const withoutTab=JSON.parse(before);for(const n of withoutTab.tracks[0].staves[0].bars[0].voices[0].beats[0].notes)n.isStringed=false;
 assert.equal(buildProjection(model,withoutTab,0,'source-tab',t,{}).score,null);
+
+for(const kind of ['grand','gstaff','source-tab','inferred-tab']){
+  const result=buildProjection(model,source,0,kind,t,{});
+  for(const staff of result.score.tracks[0].staves){assert.equal(staff.bars[0].keySignature,1);assert.equal(staff.bars[0].keySignatureType,0)}
+}

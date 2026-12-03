@@ -27,7 +27,7 @@ export function sounding(note){
   return Number.isInteger(m)&&m>=0&&m<=127&&!note.isPercussion?m:null;
 }
 export function splitStaff(midi){return midi>=60?0:1}
-export const PROJECTION_VIEWS=['grand','gstaff','source-tab','inferred-tab'];
+export const PROJECTION_VIEWS=['grand','gstaff','inferred-tab'];
 function copyBeat(model,source){
   const beat=new model.Beat();
   for(const k of ['duration','dots','tupletNumerator','tupletDenominator','graceType','isEmpty'])if(source[k]!==undefined)beat[k]=source[k];
@@ -44,8 +44,8 @@ function tabNote(model,string,fret,source){
   if(source.isTieDestination)note.isTieDestination=true;
   return note;
 }
-function hasTab(staff){return staff.bars.some(b=>b.voices.some(v=>v.beats.some(e=>e.notes.some(n=>n.isStringed&&n.string>0&&n.fret>=0))))}
 export function buildProjection(model,source,trackIndex,kind,tuning,settings,maxFret=18){
+  if(!PROJECTION_VIEWS.includes(kind))throw new Error('Unknown projection: '+kind);
   const input=source.tracks[trackIndex],out=new model.Score();
   out.title='';const track=new model.Track();out.addTrack(track);track.name='';
   // Constructors may supply a default staff; use the public collection
@@ -57,14 +57,13 @@ export function buildProjection(model,source,trackIndex,kind,tuning,settings,max
     out.addMasterBar(b);
   }
   const notesFor=beat=>beat.notes.map(note=>({note,m:sounding(note)})).filter(x=>x.m!==null);
-  const sources=kind==='source-tab'?input.staves.filter(hasTab):input.staves;
-  if(!sources.length)return {score:null,notice:kind==='source-tab'?'No string/fret assignments supplied by the importer for this part.':'No pitched staves in this part.'};
+  const sources=input.staves;
+  if(!sources.length)return {score:null,notice:'No pitched staves in this part.'};
   const warnings=[];
-  function staffFor(clef,tab,src){
+  function staffFor(clef,tab){
     const staff=new model.Staff();staff.showStandardNotation=!tab;staff.showTablature=tab;staff.showSlash=false;staff.showNumbered=false;staff.isPercussion=false;
     if(tab){
-      staff.stringTuning.tunings=Array.from(kind==='source-tab'?src.tuning:tuning);
-      if(kind==='source-tab'){staff.capo=src.capo;staff.transpositionPitch=src.transpositionPitch}
+      staff.stringTuning.tunings=Array.from(tuning);
     }else{
       staff.stringTuning.tunings=[];staff.displayTranspositionPitch=kind==='gstaff'?-12:0;staff.transpositionPitch=0;
     }
@@ -72,7 +71,6 @@ export function buildProjection(model,source,trackIndex,kind,tuning,settings,max
     return {staff,clef};
   }
   const destinations=kind==='grand'?[staffFor(model.Clef.G2,false),staffFor(model.Clef.F4,false)]:
-    kind==='source-tab'?sources.map(s=>staffFor(model.Clef.G2,true,s)):
     [staffFor(model.Clef.G2,kind==='inferred-tab')];
   for(let bi=0;bi<source.masterBars.length;bi++){
     const assigned=new Map();
@@ -98,18 +96,15 @@ export function buildProjection(model,source,trackIndex,kind,tuning,settings,max
       bar.clef=clef;staff.addBar(bar);
       // alphaTab 1.9 stores keys on staff bars. MasterBar's legacy setter
       // dereferences score.tracks[0].staves[0].bars before they exist.
-      const keyBar=(kind==='source-tab'?sources[di]:sources[0])?.bars[bi];
+      const keyBar=sources[0]?.bars[bi];
       for(const k of ['keySignature','keySignatureType'])if(keyBar?.[k]!==undefined)bar[k]=keyBar[k];
-      const useSources=kind==='source-tab'?[sources[di]]:sources;
-      for(const src of useSources)for(const sourceVoice of src.bars[bi]?.voices??[]){
+      for(const src of sources)for(const sourceVoice of src.bars[bi]?.voices??[]){
         const voice=new model.Voice();bar.addVoice(voice);
         for(const sourceBeat of sourceVoice.beats){
           const beat=copyBeat(model,sourceBeat);voice.addBeat(beat);
           for(const {note,m} of notesFor(sourceBeat)){
             if(kind==='grand'&&splitStaff(m)!==di)continue;
-            if(kind==='source-tab'){
-              if(note.isStringed&&note.string>0&&note.fret>=0)beat.addNote(tabNote(model,note.string,note.fret,note));
-            }else if(kind==='inferred-tab'){
+            if(kind==='inferred-tab'){
               const p=assigned.get(note);if(p)beat.addNote(tabNote(model,tuning.length-p.s,p.f,note));
             }else beat.addNote(pitchedNote(model,m,note));
           }
@@ -122,6 +117,6 @@ export function buildProjection(model,source,trackIndex,kind,tuning,settings,max
   }
   out.finish(settings);
   const notice=kind==='inferred-tab'?warnings.length?warnings.join(' · '):'Highest available string; distinct strings at each onset. Not a hand-position or sustain-aware fingering algorithm.':
-    kind==='source-tab'?'String/fret assignments from the imported model; original tuning and capo.':'Concert-pitch notes projected by range; original rhythms retained.';
+    'Concert-pitch notes projected by range; original rhythms retained.';
   return {score:out,notice};
 }

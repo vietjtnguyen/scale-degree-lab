@@ -53,7 +53,7 @@ export function buildProjection(model,source,trackIndex,kind,tuning,settings,max
   track.staves.length=0;
   for(const src of source.masterBars){
     const b=new model.MasterBar();
-    for(const k of ['timeSignatureNumerator','timeSignatureDenominator','keySignature','keySignatureType','isAnacrusis','isRepeatStart','repeatCount','alternateEndings'])if(src[k]!==undefined)b[k]=src[k];
+    for(const k of ['timeSignatureNumerator','timeSignatureDenominator','isAnacrusis','isRepeatStart','repeatCount','alternateEndings'])if(src[k]!==undefined)b[k]=src[k];
     out.addMasterBar(b);
   }
   const notesFor=beat=>beat.notes.map(note=>({note,m:sounding(note)})).filter(x=>x.m!==null);
@@ -96,6 +96,10 @@ export function buildProjection(model,source,trackIndex,kind,tuning,settings,max
     for(let di=0;di<destinations.length;di++){
       const {staff,clef}=destinations[di],bar=new model.Bar();
       bar.clef=clef;staff.addBar(bar);
+      // alphaTab 1.9 stores keys on staff bars. MasterBar's legacy setter
+      // dereferences score.tracks[0].staves[0].bars before they exist.
+      const keyBar=(kind==='source-tab'?sources[di]:sources[0])?.bars[bi];
+      for(const k of ['keySignature','keySignatureType'])if(keyBar?.[k]!==undefined)bar[k]=keyBar[k];
       const useSources=kind==='source-tab'?[sources[di]]:sources;
       for(const src of useSources)for(const sourceVoice of src.bars[bi]?.voices??[]){
         const voice=new model.Voice();bar.addVoice(voice);

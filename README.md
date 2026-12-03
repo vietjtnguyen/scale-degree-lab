@@ -18,13 +18,14 @@ Dockview provides resizable split groups, draggable tabs, maximize/restore and l
 
 - alphaTab is the canonical imported score and engraving engine: Score / Track / Staff / Bar / Voice / Beat / Note. Preserve this hierarchy, rhythmic information and relationships rather than quantizing to the old quarter-note slot array.
 - import-workspace.mjs is the adapter and interaction controller. It uses the documented bounds lookup after rendering to link noteheads/tab numbers with concert-pitch instrument projections.
+- score-projections.mjs creates independent alphaTab scores and contains the deterministic fingering policy, tested in score-projections.test.mjs.
 - panels.mjs owns the Dockview adapter, singleton view mounting and local layout persistence; musical state remains in import-workspace.mjs.
 - theory.mjs is the independent pitch-class, key/mode, spelling and tuning module. The analysis key is a view state, not a mutation of the score's written key. Chromatic pitches currently get a neutral color, and readout spelling is derived from the analysis key rather than guaranteed to match the source accidental.
 - index.html is the original prototype, intentionally unchanged.
 
 ## Scope and next steps
 
-The workspace is an integration prototype, not a finished reader. Original notation and existing tab are delegated to alphaTab. Piano and six-string fretboard are projections of sounding pitches, not arrangements. It does not yet synthesize grand staff/guitar staff/tab for every input, compute playable chord fingerings, add colored staff lanes, play audio, transpose the imported score, or import MIDI.
+The workspace is an integration prototype, not a finished reader. Original notation and existing tab are delegated to alphaTab. Piano and six-string fretboard are projections of sounding pitches, not arrangements. The grand staff, guitar staff, imported tab and inferred tab are independent projection scores engraved by alphaTab. Grand staff splits notes at middle C, guitar staff uses octave-up display, and imported tab uses string/fret data in the importer model (not raw-file provenance). Inferred tab is recomputed from concert pitches and lab tuning: maximize distinct strings per simultaneous onset, then prefer the highest string for higher pitches, within 0–18 frets. Missing notes and wide spans are flagged; held notes across onsets and ergonomic fingering are not optimized. Imported score state is not mutated. Projection scores preserve basic rhythmic structure, but do not guarantee all source articulation, spelling, ties, or complex polyphonic engraving. Colored staff lanes, playback, transposition and MIDI import remain future work.
 
 For colored lanes, start with an adapter exposing staff-system bounds, staff type, clef, written-to-sounding transposition, staff line coordinates and key context per measure. Paint a translucent SVG or HTML overlay that follows engraving/reflow. Notehead bounds alone do not define the full staff grid; avoid deriving lane positions from one arbitrary note or treating tab strings as pitch lanes. Investigate supported renderer extension points before considering a fork.
 

@@ -1,3 +1,4 @@
+import {instrumentSize} from './panel-sizing.mjs';
 // Dockview owns layout, resizing, drag/drop and serialization.
 // Each current view is a singleton: move its DOM, never clone its renderer.
 const CDN='https://cdn.jsdelivr.net/npm/dockview@8.8.2/';
@@ -21,15 +22,37 @@ export async function setupPanels({onScoreScale}){
     if(free)$('add-view').value=free.value;
     $('add-panel').disabled=!free;$('add-view').disabled=!free;
   }
-  function applyScale(p){
-    const node=views.get(p.view);
-    if(p.view==='notation'){onScoreScale(p.zoom/100);return}
-    node.style.setProperty('--view-scale',String(p.zoom/100));
+  function updateControls(p){
+    const isScore=p.view==='notation';
+    p.fitControl.hidden=isScore;
+    p.fitInput.checked=p.fit;
+    p.zoomSelect.disabled=!isScore&&p.fit;
+    p.zoomSelect.title=isScore?'Notation scale (staff reflows to panel width)':p.fit?'Turn off Fit to use a fixed zoom':'Fixed instrument zoom';
   }
+  function applyScale(p){
+    updateControls(p);
+    if(p.view==='notation'){onScoreScale(p.zoom/100);return}
+    const node=views.get(p.view),viewport=node.querySelector('.scroll'),svg=viewport?.querySelector('svg');
+    if(!svg)return;
+    const {width:w,height:h}=svg.viewBox.baseVal;
+    const size=instrumentSize(w,h,viewport.clientWidth,viewport.clientHeight,p.fit,p.zoom/100);
+    if(!size)return;
+    svg.style.width=size.width+'px';svg.style.height=size.height+'px';
+    svg.style.minWidth='0';svg.style.maxWidth='none';
+    svg.setAttribute('preserveAspectRatio',p.fit?'none':'xMidYMid meet');
+  }
+  function observe(p){
+    p.resizeObserver.disconnect();p.viewObserver.disconnect();
+    if(p.view==='notation')return;
+    const viewport=views.get(p.view).querySelector('.scroll');
+    p.resizeObserver.observe(viewport);
+    p.viewObserver.observe(viewport.querySelector('svg'),{attributes:true,attributeFilter:['viewBox']});
+  }
+  function parameters(p){return {view:p.view,zoom:p.zoom,fit:p.fit}}
   function mount(p){
     p.body.replaceChildren(views.get(p.view));
     p.select.value=p.view;p.zoomSelect.value=String(p.zoom);
-    p.api.setTitle(VIEWS[p.view]);applyScale(p);
+    p.api.setTitle(VIEWS[p.view]);observe(p);applyScale(p);
   }
   function changeView(p,next){
     if(!validView(next)||next===p.view)return;
@@ -38,8 +61,8 @@ export async function setupPanels({onScoreScale}){
     // Park both before either is mounted, so swapping never destroys a view.
     parking.append(views.get(prev),views.get(next));
     p.view=next;
-    if(other){other.view=prev;mount(other);other.api.updateParameters({view:prev,zoom:other.zoom})}
-    mount(p);p.api.updateParameters({view:next,zoom:p.zoom});
+    if(other){other.view=prev;mount(other);other.api.updateParameters(parameters(other))}
+    mount(p);p.api.updateParameters(parameters(p));
     refreshAdd();save();
   }
   class Panel{
@@ -50,12 +73,18 @@ export async function setupPanels({onScoreScale}){
       for(const [value,label] of Object.entries(VIEWS))this.select.add(new Option(label,value));
       this.zoomSelect=document.createElement('select');this.zoomSelect.setAttribute('aria-label','Panel zoom');
       for(const z of ZOOMS)this.zoomSelect.add(new Option(z+'%',String(z)));
-      const max=document.createElement('button');max.type='button';max.textContent='Max / restore';max.setAttribute('aria-label','Maximize or restore panel');
-      controls.append(this.select,this.zoomSelect,max);
+      this.fitControl=document.createElement('label');this.fitControl.className='fit-control';this.fitControl.title='Fit the instrument to the available panel size';
+      this.fitInput=document.createElement('input');this.fitInput.type='checkbox';this.fitInput.setAttribute('aria-label','Auto fit instrument');
+      this.fitControl.append(this.fitInput,document.createTextNode('Fit'));
+      const max=document.createElement('button');max.type='button';max.textContent='⛶';max.title='Maximize / restore';max.setAttribute('aria-label','Maximize or restore panel');
+      controls.append(this.select,this.fitControl,this.zoomSelect,max);
       this.body=document.createElement('div');this.body.className='panel-body';
       this.element.append(controls,this.body);
+      this.resizeObserver=new ResizeObserver(()=>applyScale(this));
+      this.viewObserver=new MutationObserver(()=>applyScale(this));
       this.select.onchange=()=>changeView(this,this.select.value);
-      this.zoomSelect.onchange=()=>{this.zoom=validZoom(this.zoomSelect.value);applyScale(this);this.api.updateParameters({view:this.view,zoom:this.zoom});save()};
+      this.zoomSelect.onchange=()=>{this.zoom=validZoom(this.zoomSelect.value);applyScale(this);this.api.updateParameters(parameters(this));save()};
+      this.fitInput.onchange=()=>{this.fit=this.fitInput.checked;applyScale(this);this.api.updateParameters(parameters(this));save()};
       max.onclick=()=>{if(this.api.isMaximized())this.api.exitMaximized();else this.api.maximize()};
     }
     init(params){
@@ -65,9 +94,11 @@ export async function setupPanels({onScoreScale}){
       this.view=validView(wanted)&&!claimed.has(wanted)?wanted:Object.keys(VIEWS).find(v=>!claimed.has(v));
       if(!this.view)throw Error('No unused view for panel');
       this.zoom=validZoom(params.params?.zoom);
+      this.fit=params.params?.fit!==false;
       panels.set(this.id,this);mount(this);refreshAdd();
     }
     dispose(){
+      this.resizeObserver.disconnect();this.viewObserver.disconnect();
       if(this.view&&this.body.contains(views.get(this.view)))parking.append(views.get(this.view));
       panels.delete(this.id);refreshAdd();
     }
@@ -76,7 +107,7 @@ export async function setupPanels({onScoreScale}){
     if(!validView(view)||[...panels.values()].some(p=>p.view===view))return;
     let id;do{id='view-'+(++serial)}while(api.getPanel(id));
     const position=reference?{referencePanel:reference.id,direction}:undefined;
-    return api.addPanel({id,component:'music-view',title:VIEWS[view],params:{view,zoom:100},renderer:'always',position});
+    return api.addPanel({id,component:'music-view',title:VIEWS[view],params:{view,zoom:100,fit:true},renderer:'always',position});
   }
   function defaults(){
     restoring=true;
@@ -110,7 +141,7 @@ export async function setupPanels({onScoreScale}){
   }catch(e){
     restoring=true;
     try{api?.dispose()}catch{}
-    for(const node of views.values())parking.append(node);
+    for(const node of views.values()){parking.append(node);const svg=node.querySelector('.instrument');if(svg){svg.style.removeProperty('width');svg.style.removeProperty('height');svg.style.removeProperty('min-width');svg.style.removeProperty('max-width');svg.setAttribute('preserveAspectRatio','xMidYMid meet')}}
     parking.classList.remove('parked');host.hidden=true;toolbar.hidden=true;
     announce('Docking unavailable; using stacked views. '+(e?.message??String(e)));
     return null;

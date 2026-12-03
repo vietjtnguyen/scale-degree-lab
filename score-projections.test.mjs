@@ -34,18 +34,27 @@ assert.equal(grand[0].bars[0].voices[0].beats[1].notes.length,0);
 const guitar=buildProjection(model,source,0,'gstaff',t,{}).score.tracks[0].staves[0];
 assert.equal(guitar.displayTranspositionPitch,-12);
 const tab=kind=>buildProjection(model,source,0,kind,[62,57,55,50,45,40],{}).score.tracks[0].staves[0];
-const imported=tab('source-tab'),inferred=tab('inferred-tab');
-assert.deepEqual(imported.stringTuning.tunings,t);
+const inferred=tab('inferred-tab');
 assert.deepEqual(inferred.stringTuning.tunings,[62,57,55,50,45,40]);
-assert.equal(imported.bars[0].voices[0].beats[0].notes[0].string,5);
-assert.equal(imported.bars[0].voices[0].beats[0].notes[0].fret,5);
 assert.equal(inferred.bars[0].voices[0].beats[0].notes[0].string,6);
 assert.equal(inferred.bars[0].voices[0].beats[0].notes[0].fret,2);
 assert.equal(JSON.stringify(source),before);
 const withoutTab=JSON.parse(before);for(const n of withoutTab.tracks[0].staves[0].bars[0].voices[0].beats[0].notes)n.isStringed=false;
-assert.equal(buildProjection(model,withoutTab,0,'source-tab',t,{}).score,null);
+assert.deepEqual(buildProjection(model,withoutTab,0,'inferred-tab',t,{}).score.tracks,buildProjection(model,source,0,'inferred-tab',t,{}).score.tracks);
 
-for(const kind of ['grand','gstaff','source-tab','inferred-tab']){
+for(const kind of ['grand','gstaff','inferred-tab']){
   const result=buildProjection(model,source,0,kind,t,{});
   for(const staff of result.score.tracks[0].staves){assert.equal(staff.bars[0].keySignature,1);assert.equal(staff.bars[0].keySignatureType,0)}
 }
+
+// A tab-only input must still produce both staff projections, without mutation.
+source.tracks[0].staves[0].showStandardNotation=false;
+source.tracks[0].staves[0].showTablature=true;
+const tabOnlyBefore=JSON.stringify(source);
+for(const kind of ['grand','gstaff']){
+  const projected=buildProjection(model,source,0,kind,t,{}).score.tracks[0].staves;
+  const pitches=projected.flatMap(s=>s.bars.flatMap(b=>b.voices.flatMap(v=>v.beats.flatMap(e=>e.notes.map(n=>n.octave*12+n.tone))))).sort((a,b)=>a-b);
+  assert.deepEqual(pitches,[55,64]);
+  assert.ok(projected.every(s=>s.showStandardNotation&&!s.showTablature));
+}
+assert.equal(JSON.stringify(source),tabOnlyBefore);

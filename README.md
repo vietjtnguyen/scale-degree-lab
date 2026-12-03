@@ -12,7 +12,7 @@ Open http://localhost:8000/import.html. The browser needs access to jsDelivr for
 
 ## Panel workspace
 
-Dockview provides resizable split groups, draggable tabs, maximize/restore and layout serialization. Add closed views with the toolbar, choose docking direction, change the view in a panel (swap if already open), and set its scale. Layout and panel zoom are stored locally in the browser; Reset layout restores the defaults. Phones start with tabbed views, desktops with split views. Each view is a singleton because the notation renderer and synchronized DOM bindings currently have one instance; duplicate views are deliberately not supported. A failed Dockview load falls back to stacked views. The original editable sandbox is unchanged.
+Dockview provides resizable split groups, draggable tabs, maximize/restore and layout serialization. Add closed views with the toolbar, choose docking direction, change the view in a panel (swap if already open), and set its scale. Piano and fretboard default to Fit: both axes respond to the available panel space with at most 20% relative aspect-ratio distortion, a 50% minimum native scale, and a 300% maximum. Below the minimum they scroll instead of shrinking further. Disable Fit for fixed native-size zoom. Notation retains uniform glyph scaling and alphaTab's width-based reflow. Layout, Fit, and panel zoom are stored locally in the browser; Reset layout restores the defaults. Phones start with tabbed views, desktops with split views. Each view is a singleton because the notation renderer and synchronized DOM bindings currently have one instance; duplicate views are deliberately not supported. A failed Dockview load falls back to stacked views. The original editable sandbox is unchanged.
 
 ## Architecture
 

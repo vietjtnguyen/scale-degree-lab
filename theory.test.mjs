@@ -30,7 +30,7 @@ console.log('Theory tests passed');
 
 
 // Viewer analysis state follows the score's tonic and mode independently.
-const {scoreKey,analysisKey,diatonicFill}=await import('./theory.mjs');
+const {scoreKey,analysisKey,diatonicFill,transposeRange,transposePitch}=await import('./theory.mjs');
 const gMajor=scoreKey(1,0),am=scoreKey(0,1),bm=scoreKey(0,1,2);
 assert.equal(gMajor.root,'G');assert.equal(gMajor.mode,'major');
 assert.equal(am.root,'A');assert.equal(am.mode,'minor');
@@ -43,3 +43,13 @@ assert.equal(analysisKey(bm,'C','major').pc,0);
 assert.notEqual(diatonicFill(60,analysisKey(gMajor,'C','major'),true,'#fff'),'#fff');
 assert.equal(diatonicFill(60,analysisKey(gMajor,'C','major'),false,'#fff'),'#fff');
 assert.equal(diatonicFill(61,analysisKey(gMajor,'C','major'),true,'#283345'),'#283345');
+
+// The input permits any integer shift that keeps the entire part in MIDI range.
+assert.deepEqual(transposeRange([60,84,72]),{min:-60,max:43});
+assert.deepEqual(transposeRange([]),{min:-127,max:127});
+assert.deepEqual(transposeRange([0,127]),{min:-0,max:0});
+assert.equal(transposePitch(84,-24),60);
+assert.equal(transposePitch(60,43),103);
+assert.equal(transposePitch(84,44),null);
+assert.equal(scoreKey(1,0,-19).root,'C');
+assert.equal(scoreKey(1,0,17).root,'C');

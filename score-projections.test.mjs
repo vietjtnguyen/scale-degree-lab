@@ -82,3 +82,16 @@ const withHarmony=buildProjection({...model,Staff:ChordStaff,Chord},source,0,'gr
 assert.equal(withHarmony[0].bars[0].voices[0].beats[0].chordId,'lab-chord:Am7');
 assert.equal(withHarmony[0].chords.get('lab-chord:Am7').showDiagram,false);
 assert.equal(withHarmony[1].chords.size,0);
+
+// More than one octave of transposition preserves the key change while
+// recomputing absolute pitches and playable tab positions.
+const pitchesFor=(kind,shift)=>buildProjection(model,source,0,kind,t,{},18,{semitones:shift}).score.tracks[0].staves;
+const wideGrand=pitchesFor('grand',17);
+assert.equal(wideGrand[0].bars[0].keySignature,0);
+assert.deepEqual(wideGrand[0].bars[0].voices[0].beats[0].notes.map(n=>n.octave*12+n.tone),[81,72]);
+const wideTab=pitchesFor('inferred-tab',17)[0];
+assert.deepEqual(wideTab.bars[0].voices[0].beats[0].notes.map(n=>t[t.length-n.string]+n.fret),[81,72]);
+const lowGrand=pitchesFor('grand',-19);
+assert.equal(lowGrand[1].bars[0].keySignature,0);
+assert.deepEqual(lowGrand[1].bars[0].voices[0].beats[0].notes.map(n=>n.octave*12+n.tone),[45,36]);
+assert.equal(JSON.stringify(source),tabOnlyBefore);

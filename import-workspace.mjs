@@ -2,12 +2,10 @@ import {scoreGeometry,hitScore} from './score-hit-testing.mjs?v=20261206-note-na
 import {scoreNoteName,sourceNoteName,placeNoteLabels,isNoteNameShortcut} from './note-labels.mjs?v=20261206-linked-note-names';
 import {buildProjection,PROJECTION_VIEWS} from './score-projections.mjs?v=20261206-hover-fix';
 import {setupPanels} from './panels.mjs?v=20261206-hover-fix';
-import {chordTimeline,chordAtBeat,interpretChord} from './harmony.mjs?v=20261206-hover-fix';
+import {chordTimeline,chordAtBeat,interpretChord} from './harmony.mjs?v=20261206-transpose-input';
 const BASE='https://cdn.jsdelivr.net/npm/@coderline/alphatab@1.9.0/dist/';
 const $=id=>document.getElementById(id);
-import {mod,COLORS,STEPS,LETTERS,NATURAL,TONICS,MINOR,ROOTS,makeKey,degree,pitchName,color,tuningForInput,transposePitch,scoreKey,analysisKey,diatonicFill} from './theory.mjs?v=20261206-hover-fix';
-for(let semitones=-12;semitones<=12;semitones++)if(semitones)$('transpose').add(new Option((semitones>0?'+':'')+semitones+' st',String(semitones)));
-for(const option of [...$('transpose').options].sort((a,b)=>Number(a.value)-Number(b.value)))$('transpose').append(option);
+import {mod,COLORS,STEPS,LETTERS,NATURAL,TONICS,MINOR,ROOTS,makeKey,degree,pitchName,color,tuningForInput,transposePitch,transposeRange,scoreKey,analysisKey,diatonicFill} from './theory.mjs?v=20261206-transpose-input';
 $('transpose').value='0';
 $('open-import').onclick=()=>$('import-dialog').showModal();
 $('open-layout').onclick=()=>$('layout-dialog').showModal();
@@ -15,7 +13,7 @@ for(const root of ROOTS){const o=document.createElement('option');o.value=root;o
 // alphaTab owns the imported musical model and layout; the lab owns only
 // selection, harmonic analysis, and projections of sounding pitches.
 let alphaTab,api,score=null,trackIndex=0,activeBar=null,selected=[],pinned=[],pinnedBeat=null,tuning=[64,59,55,50,45,40],geometry=null,analysis=makeKey('C','major'),pitchRange=[40,84],requestId=0;
-let semitones=0,tonal=null,tonalFailed=false,chords=[],contextBeat=null,pinnedChord=null,chordHover=null;
+let semitones=0,transpositionLimits={min:-127,max:127},tonal=null,tonalFailed=false,chords=[],contextBeat=null,pinnedChord=null,chordHover=null;
 const chordCache=new Map();let activeChord=null,sourceChordNames=new WeakMap();
 const projectedSources=new Map();let labelEvents=new WeakMap();
 function status(message,error=false){for(const id of ['status','import-status']){const el=$(id);el.textContent=message;el.title=message;el.classList.toggle('error',error)}}
@@ -183,7 +181,7 @@ function scoreHit(e,pin=false,instance=api,container=$('score')){
     $('detail').textContent+=' · source '+original+' → derived';
   }
 }
-function changeTrack(){if(!score)return;trackIndex=Number($('track').value);const track=score.tracks[trackIndex];if(!track)return;const notes=trackNotes(track);if(notes.some(n=>transposePitch(n.midi,semitones)===null)){semitones=0;$('transpose').value='0';$('source-offset').hidden=true}updatePitchRange();const sourceTuning=track.staves.find(s=>s.tuning?.length===6)?.tuning;if(sourceTuning){const parsed=tuningForInput(Array.from(sourceTuning).join(','));if(parsed)tuning=parsed}else tuning=[64,59,55,50,45,40];$('tuning').value=tuning.join(',');activeBar=score.masterBars[0];analysis=keyForBar(activeBar);selected=[];pinned=[];pinnedBeat=null;geometry=null;
+function changeTrack(){if(!score)return;trackIndex=Number($('track').value);const track=score.tracks[trackIndex];if(!track)return;const notes=trackNotes(track);transpositionLimits=transposeRange(notes.map(n=>n.midi));$('transpose').min=String(transpositionLimits.min);$('transpose').max=String(transpositionLimits.max);if(semitones<transpositionLimits.min||semitones>transpositionLimits.max){semitones=0;$('transpose').value='0';$('source-offset').hidden=true}updatePitchRange();const sourceTuning=track.staves.find(s=>s.tuning?.length===6)?.tuning;if(sourceTuning){const parsed=tuningForInput(Array.from(sourceTuning).join(','));if(parsed)tuning=parsed}else tuning=[64,59,55,50,45,40];$('tuning').value=tuning.join(',');activeBar=score.masterBars[0];analysis=keyForBar(activeBar);selected=[];pinned=[];pinnedBeat=null;geometry=null;
   chords=chordTimeline(track);sourceChordNames=new WeakMap();labelEvents=new WeakMap();
   for(const event of chords)sourceChordNames.set(event.beat,event);
   // Deduplicated cross-staff annotations still resolve by their own symbol.
@@ -208,16 +206,20 @@ document.addEventListener('keydown',event=>{
 $('harmony').onchange=()=>{chordHover=null;updateHarmony()};
 $('pin-chord').onclick=()=>{if(pinnedChord)chooseChord(null);else chooseChord(chordHover??chordAtBeat(chords,contextBeat))};
 $('transpose').onchange=()=>{
-  const next=Number($('transpose').value);
-  if(!score||!Number.isInteger(next)||Math.abs(next)>12)return;
-  if(trackNotes(score.tracks[trackIndex]).some(n=>transposePitch(n.midi,next)===null)){
-    $('transpose').value=String(semitones);status('Transposition would exceed the MIDI pitch range.',true);return;
+  if(!score)return;
+  const next=$('transpose').valueAsNumber;
+  if(!Number.isInteger(next)||next<transpositionLimits.min||next>transpositionLimits.max){
+    $('transpose').value=String(semitones);
+    status('Enter a whole number of semitones from '+transpositionLimits.min+' to '+transpositionLimits.max+' for this part.',true);return;
   }
+  $('transpose').value=String(next);
+  if(next===semitones)return;
   semitones=next;$('source-offset').hidden=!semitones;selected=[];pinned=[];pinnedBeat=null;chordHover=null;
   updatePitchRange();analysis=keyForBar(activeBar);updateChordCache();
   redrawInstruments();setSelection([]);collectGeometry();renderProjections();
-  status((score.title||'Untitled')+' · derived views '+(semitones>0?'+':'')+semitones+' st · source unchanged');
+  status((score.title||'Untitled')+' · derived views '+(semitones>0?'+':'')+semitones+' semitones · source unchanged');
 };
+$('transpose').addEventListener('keydown',e=>{if(e.key==='Enter'){e.preventDefault();e.currentTarget.blur()}});
 $('tuning').onchange=()=>{const next=tuningForInput($('tuning').value);if(!next){$('tuning').setCustomValidity('Enter six integer MIDI pitches between 0 and 103');$('tuning').reportValidity();return}$('tuning').setCustomValidity('');tuning=next;drawGuitar();renderProjection('inferred-tab');highlight(selected)};
 $('score').addEventListener('pointermove',e=>{if(e.pointerType!=='touch')scoreHit(e)});
 $('score').addEventListener('click',e=>scoreHit(e,true));$('score').addEventListener('pointerleave',restoreSelection);

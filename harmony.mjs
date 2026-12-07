@@ -42,13 +42,15 @@ export function interpretChord(event,semitones,tonal){
   if(/^(?:N\.?\s*C\.?|no chord)$/i.test(name))return {name:source,notes:[],pcs:[],root:null,bass:null,kind:'none'};
   const parsed=tonal?.Chord?.get(name);
   if(parsed&&!parsed.empty&&parsed.notes?.length){
-    const shift=tonal.Interval.fromSemitones(semitones);
-    const transpose=note=>semitones?tonal.Note.transpose(note,shift):note;
+    // Chord names and pitch classes are octave-independent.
+    const chromaticShift=semitones%12;
+    const shift=tonal.Interval.fromSemitones(chromaticShift);
+    const transpose=note=>chromaticShift?tonal.Note.transpose(note,shift):note;
     const notes=parsed.notes.map(transpose);
     const sourceBass=parsed.bass||name.match(/\/([A-G][#b]*)$/)?.[1];
     const bass=sourceBass?transpose(sourceBass):null;
     if(bass&&!notes.some(n=>tonal.Note.chroma(n)===tonal.Note.chroma(bass)))notes.push(bass);
-    return {name:semitones?tonal.Chord.transpose(name,shift):source,notes,
+    return {name:chromaticShift?tonal.Chord.transpose(name,shift):source,notes,
       pcs:[...new Set(notes.map(n=>tonal.Note.chroma(n)).filter(Number.isInteger))],
       root:tonal.Note.chroma(transpose(parsed.tonic)),bass:bass?tonal.Note.chroma(bass):null,kind:'symbol'};
   }

@@ -49,9 +49,13 @@ test('Tonal adapter maps note classes, bass, root and symbol coherently',()=>{
   const result=interpretChord({name:'Dm7/G',chord:{},staff:{}},2,tonal);
   assert.deepEqual(calls,['Dm7/G']);assert.equal(result.name,'Em7/A');
   assert.deepEqual(result.pcs,[4,7,11,2,9]);assert.equal(result.root,4);assert.equal(result.bass,9);
+  const event={name:'Dm7/G',chord:{},staff:{}};
+  assert.deepEqual(interpretChord(event,26,tonal),result);
+  assert.equal(interpretChord(event,-24,tonal).name,event.name);
+  assert.deepEqual(interpretChord(event,-24,tonal).pcs,[2,5,9,0,7]);
 });
 test('all supported key signatures transpose to the expected chroma, preserving mode and source octave spellings',()=>{
-  for(const minor of [false,true])for(let k=-7;k<=7;k++)for(let shift=-12;shift<=12;shift++){
+  for(const minor of [false,true])for(let k=-7;k<=7;k++)for(let shift=-127;shift<=127;shift++){
     const names=minor?MINOR:TONICS,mode=minor?'minor':'major';
     const dest=transposeSignature(k,minor,shift);assert.ok(dest>=-7&&dest<=7);
     assert.equal(makeKey(names[dest+7],mode).pc,mod(makeKey(names[k+7],mode).pc+shift,12));

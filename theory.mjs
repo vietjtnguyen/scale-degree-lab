@@ -30,6 +30,13 @@ export function transposePitch(midi,semitones){
   return Number.isInteger(m)&&m>=0&&m<=127?m:null;
 }
 
+// Whole-score transposition must keep all sounding pitches within MIDI.
+export function transposeRange(pitches){
+  let low=127,high=0;
+  for(const midi of pitches){low=Math.min(low,midi);high=Math.max(high,midi)}
+  return {min:-low,max:127-high};
+}
+
 // Follow tonic and mode independently. The score key is in the derived
 // concert-pitch domain, while an explicit viewer override never transposes it.
 export function scoreKey(fifths,keySignatureType,semitones=0){

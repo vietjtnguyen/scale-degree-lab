@@ -15,7 +15,7 @@ export function scoreGeometry(lookup,pitchOf){
           if(validBox(box))beats.push({beat,box,onNotesX:bounds.onNotesX,staffBox:bar.realBounds});
           for(const n of bounds.notes??[]){
             const midi=pitchOf(n.note),box=n.noteHeadBounds;
-            if(midi!==null&&validBox(box))notes.push({midi,box,beat});
+            if(midi!==null&&validBox(box))notes.push({midi,box,beat,note:n.note});
           }
         }
   return {notes,beats};

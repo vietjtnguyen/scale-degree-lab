@@ -1,4 +1,5 @@
-import {scoreGeometry,hitScore} from './score-hit-testing.mjs?v=20261206-hover-fix';
+import {scoreGeometry,hitScore} from './score-hit-testing.mjs?v=20261206-note-names';
+import {scoreNoteName,placeNoteLabels,isNoteNameShortcut} from './note-labels.mjs?v=20261206-note-names';
 import {buildProjection,PROJECTION_VIEWS} from './score-projections.mjs?v=20261206-hover-fix';
 import {setupPanels} from './panels.mjs?v=20261206-hover-fix';
 import {chordTimeline,chordAtBeat,interpretChord} from './harmony.mjs?v=20261206-hover-fix';
@@ -91,7 +92,31 @@ function drawLegend(){const el=$('legend');el.replaceChildren();for(const d of a
 function drawPiano(){const [low,high]=pitchRange,white=[],black=[];let x=9;for(let m=low;m<=high;m++){if(NATURAL.includes(mod(m,12))){white.push({m,x});x+=28}else if(x>0)black.push({m,x:x-9})}const p=setup('piano',Math.max(x+9,28),112);for(const {m,x} of white){svg(p,'rect',{x,y:0,width:28,height:108,rx:2,stroke:'#8490a0',fill:noteFill(m,'#fff'),'data-midi':m});svg(p,'text',{x:x+14,y:100,'text-anchor':'middle','font-size':9,'pointer-events':'none','data-label-midi':m},pitchName(m,analysis));if(degree(m,analysis))svg(p,'text',{x:x+14,y:85,'text-anchor':'middle','font-size':10,'pointer-events':'none','data-label-midi':m},degree(m,analysis).degree)}for(const {m,x} of black){svg(p,'rect',{x,y:0,width:18,height:65,rx:2,stroke:'#263246',fill:noteFill(m,'#283345'),'data-midi':m,'data-dark-key':'true'});if(degree(m,analysis))svg(p,'text',{x:x+9,y:56,'text-anchor':'middle','font-size':9,'pointer-events':'none','data-label-midi':m,fill:colorsEnabled()?'#182336':'#fff',class:colorsEnabled()?'':'dark-key-label'},degree(m,analysis).degree)}}
 function drawGuitar(){const p=setup('guitar',1000,190),w=50,left=50;for(let f=0;f<=18;f++){const x=left+(f+.5)*w;svg(p,'text',{x,y:14,'font-size':11,'text-anchor':'middle'},f);svg(p,'line',{x1:left+f*w,x2:left+f*w,y1:20,y2:174,stroke:'#b5a899','stroke-width':f===1?3:1})}for(let s=0;s<6;s++){const y=32+s*26;svg(p,'text',{x:42,y:y+4,'font-size':10,'text-anchor':'end'},pitchName(tuning[s],analysis));svg(p,'line',{x1:left,x2:1000,y1:y,y2:y,stroke:'#9c8c7a'});for(let f=0;f<=18;f++){const m=tuning[s]+f,x=left+(f+.5)*w,d=degree(m,analysis);svg(p,'circle',{cx:x,cy:y,r:10,fill:noteFill(m,'#eee9e1'),stroke:'#9b9b9b','data-midi':m});svg(p,'text',{x,y:y+3.5,'text-anchor':'middle','font-size':10,'pointer-events':'none','data-label-midi':m},d?.degree??'·')}}}
 function redrawInstruments(){drawLegend();drawPiano();drawGuitar();highlight(selected)}
-function highlight(values){selected=[...new Set(values)];const pitches=new Set(selected);for(const e of document.querySelectorAll('.instrument [data-midi],.instrument [data-label-midi]'))e.classList.toggle('linked',pitches.has(Number(e.dataset.midi??e.dataset.labelMidi)));updateHarmony();const overlay=$('overlay');overlay.replaceChildren();for(const {midi,box} of geometry?.notes??[]){if(!pitches.has(midi))continue;const marker=document.createElement('div');marker.className='mark';Object.assign(marker.style,{left:(box.x-2)+'px',top:(box.y-2)+'px',width:(box.w+4)+'px',height:(box.h+4)+'px'});overlay.append(marker)}drawProjectionHighlights()}
+function drawScoreHighlights(overlay,items,source=false,tablature=false){
+  const pitches=new Set(selected),labels=[];
+  overlay.replaceChildren();
+  for(const {midi,box,beat,note} of items?.notes??[]){
+    if(!pitches.has(midi))continue;
+    const marker=document.createElement('div');marker.className='mark';
+    Object.assign(marker.style,{left:(box.x-2)+'px',top:(box.y-2)+'px',width:(box.w+4)+'px',height:(box.h+4)+'px'});
+    overlay.append(marker);
+    if($('note-names').checked){
+      const bar=beat?.voice?.bar;
+      const tab=tablature||(source&&bar?.staff?.showStandardNotation===false);
+      labels.push({box,name:scoreNoteName(note,bar,source?midi-semitones:midi,tab)});
+    }
+  }
+  for(const {name,x,y,w,h} of placeNoteLabels(labels,overlay.clientWidth)){
+    const label=document.createElement('span');label.className='note-name';label.textContent=name;
+    Object.assign(label.style,{left:x+'px',top:y+'px',width:w+'px',height:h+'px'});
+    overlay.append(label);
+  }
+}
+function redrawScoreHighlights(){
+  drawScoreHighlights($('overlay'),geometry,true);
+  drawProjectionHighlights();
+}
+function highlight(values){selected=[...new Set(values)];const pitches=new Set(selected);for(const e of document.querySelectorAll('.instrument [data-midi],.instrument [data-label-midi]'))e.classList.toggle('linked',pitches.has(Number(e.dataset.midi??e.dataset.labelMidi)));updateHarmony();redrawScoreHighlights()}
 function setSelection(values,beat=null){if(beat)contextBeat=beat;if(beat?.voice?.bar?.masterBar)activeBar=score?.masterBars?.[beat.voice.bar.masterBar.index]??beat.voice.bar.masterBar;const k=keyForBar(activeBar);const changed=k.root!==analysis.root||k.mode!==analysis.mode;analysis=k;selected=values;if(changed)redrawInstruments();else highlight(values);$('readout').textContent=values.length?values.map(m=>pitchName(m,analysis)+(degree(m,analysis)?' · '+degree(m,analysis).degree:' · chromatic')).join(' / '):'Hover or tap a note';const details=[analysis.root+' '+analysis.mode];if(activeBar)details.push('Measure '+(activeBar.index+1));if(beat){details.push('Duration: '+beat.duration+(beat.dots?' · dots '+beat.dots:''));if(beat.tupletNumerator>1)details.push('Tuplet '+beat.tupletNumerator+':'+beat.tupletDenominator)}$('detail').textContent=details.join(' · ');$('readout').title=$('readout').textContent}
 function restoreSelection(){chordHover=null;setSelection(pinned,pinnedBeat)}
 function geometryFor(instance,source=false){
@@ -175,6 +200,13 @@ function importBytes(bytes){return alphaTab.importer.ScoreLoader.loadScoreFromBy
 $('track').onchange=changeTrack;
 $('key').onchange=$('mode').onchange=()=>{analysis=keyForBar(activeBar);redrawInstruments();setSelection(selected)};
 $('diatonic-colors').onchange=redrawInstruments;
+$('note-names').onchange=redrawScoreHighlights;
+document.addEventListener('keydown',event=>{
+  if(!isNoteNameShortcut(event,!!document.querySelector('dialog[open]')))return;
+  event.preventDefault();
+  $('note-names').checked=!$('note-names').checked;
+  redrawScoreHighlights();
+});
 $('harmony').onchange=()=>{
   pinnedChord=chords[Number($('harmony').value)]??null;chordHover=null;
   if(pinnedChord){contextBeat=pinnedChord.beat;setSelection([],contextBeat)}else updateHarmony();
@@ -198,11 +230,8 @@ for(const id of ['piano','guitar']){const el=$(id);const hit=e=>{const target=e.
 $('file').disabled=true;
 const scoreScales=new Map(),projectionApis=new Map(),projectionGeometry=new Map();
 function drawProjectionHighlights(){
-  const pitches=new Set(selected);
-  for(const [id,items] of projectionGeometry){
-    const overlay=$(id+'-overlay');overlay.replaceChildren();
-    for(const {midi,box} of items?.notes??[]){if(!pitches.has(midi))continue;const marker=document.createElement('div');marker.className='mark';Object.assign(marker.style,{left:(box.x-2)+'px',top:(box.y-2)+'px',width:(box.w+4)+'px',height:(box.h+4)+'px'});overlay.append(marker)}
-  }
+  for(const [id,items] of projectionGeometry)
+    drawScoreHighlights($(id+'-overlay'),items,false,id==='inferred-tab');
 }
 function renderProjection(id){
   const instance=projectionApis.get(id);if(!score||!instance)return;

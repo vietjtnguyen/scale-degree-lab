@@ -12,3 +12,20 @@ export function degree(m,key){return key.scale.find(s=>s.pc===mod(m,12))}
 export function pitchName(m,key){const d=degree(m,key);const chromatic=['C','C♯','D','E♭','E','F','F♯','G','A♭','A','B♭','B'];const name=d?.name??chromatic[mod(m,12)];const l=LETTERS.indexOf(name[0]),a=(name.match(/♯/g)||[]).length-(name.match(/♭/g)||[]).length;return name+((m-NATURAL[l]-a)/12-1)}
 export function color(m,key){const d=degree(m,key);return d?COLORS[d.degree-1]:null}
 export function tuningForInput(value){const parts=value.split(',').map(x=>x.trim());if(parts.length!==6||parts.some(x=>! /^\d+$/.test(x)))return null;const nums=parts.map(Number);return nums.every(x=>Number.isInteger(x)&&x>=0&&x<=103)?nums:null}
+
+
+// Choose a conventional written key for chromatic transposition; preserve the
+// original spelling for zero/octave shifts. The mode (major/minor) is unchanged.
+export function transposeSignature(fifths,minor,semitones){
+  const original=Math.max(-7,Math.min(7,Number(fifths)||0));
+  if(mod(semitones,12)===0)return original;
+  const names=minor?MINOR:TONICS;
+  const pc=mod(rootPc(names[original+7])+semitones,12);
+  const candidates=names.map((name,i)=>({fifths:i-7,pc:rootPc(name)})).filter(x=>x.pc===pc);
+  candidates.sort((a,b)=>Math.abs(a.fifths)-Math.abs(b.fifths)||Math.abs(a.fifths-original)-Math.abs(b.fifths-original));
+  return candidates[0].fifths;
+}
+export function transposePitch(midi,semitones){
+  const m=midi+semitones;
+  return Number.isInteger(m)&&m>=0&&m<=127?m:null;
+}

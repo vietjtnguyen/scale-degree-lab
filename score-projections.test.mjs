@@ -58,3 +58,27 @@ for(const kind of ['grand','gstaff']){
   assert.ok(projected.every(s=>s.showStandardNotation&&!s.showTablature));
 }
 assert.equal(JSON.stringify(source),tabOnlyBefore);
+
+
+// The same source transforms consistently in each projection, with original
+// beat identity retained for chord context and source-to-derived selection.
+const transformed=buildProjection(model,source,0,'grand',t,{},18,{semitones:5});
+const highBeat=transformed.score.tracks[0].staves[0].bars[0].voices[0].beats[0];
+assert.deepEqual(highBeat.notes.map(n=>n.octave*12+n.tone),[69,60]);
+assert.equal(transformed.sourceBeats.get(highBeat),source.tracks[0].staves[0].bars[0].voices[0].beats[0]);
+assert.equal(transformed.score.tracks[0].staves[0].bars[0].keySignature,0);
+const shiftedTab=buildProjection(model,source,0,'inferred-tab',t,{},18,{semitones:5}).score.tracks[0].staves[0].bars[0].voices[0].beats[0];
+assert.deepEqual(shiftedTab.notes.map(n=>t[t.length-n.string]+n.fret),[69,60]);
+assert.equal(JSON.stringify(source),tabOnlyBefore);
+class Chord{}
+class ChordStaff extends Staff{
+  constructor(){super();this.chords=new Map()}
+  addChord(id,chord){this.chords.set(id,chord)}
+  hasChord(id){return this.chords.has(id)}
+}
+const withHarmony=buildProjection({...model,Staff:ChordStaff,Chord},source,0,'grand',t,{},18,{
+  semitones:2,chordName:beat=>beat.displayStart===0?'Am7':null
+}).score.tracks[0].staves;
+assert.equal(withHarmony[0].bars[0].voices[0].beats[0].chordId,'lab-chord:Am7');
+assert.equal(withHarmony[0].chords.get('lab-chord:Am7').showDiagram,false);
+assert.equal(withHarmony[1].chords.size,0);

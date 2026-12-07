@@ -1,3 +1,4 @@
+import {transposeSignature,transposePitch} from './theory.mjs';
 // Pure projection policies. Strings are indexed high to low in the lab.
 // alphaTab numbers strings in the opposite direction.
 export function inferFingering(pitches,tuning,maxFret=18){
@@ -44,7 +45,8 @@ function tabNote(model,string,fret,source){
   if(source.isTieDestination)note.isTieDestination=true;
   return note;
 }
-export function buildProjection(model,source,trackIndex,kind,tuning,settings,maxFret=18){
+export function buildProjection(model,source,trackIndex,kind,tuning,settings,maxFret=18,options={}){
+  const semitones=options.semitones??0,sourceBeats=new WeakMap();
   if(!PROJECTION_VIEWS.includes(kind))throw new Error('Unknown projection: '+kind);
   const input=source.tracks[trackIndex],out=new model.Score();
   out.title='';const track=new model.Track();out.addTrack(track);track.name='';
@@ -56,7 +58,7 @@ export function buildProjection(model,source,trackIndex,kind,tuning,settings,max
     for(const k of ['timeSignatureNumerator','timeSignatureDenominator','isAnacrusis','isRepeatStart','repeatCount','alternateEndings'])if(src[k]!==undefined)b[k]=src[k];
     out.addMasterBar(b);
   }
-  const notesFor=beat=>beat.notes.map(note=>({note,m:sounding(note)})).filter(x=>x.m!==null);
+  const notesFor=beat=>beat.notes.map(note=>{const m=sounding(note);return {note,m:m===null?null:transposePitch(m,semitones)}}).filter(x=>x.m!==null);
   const sources=input.staves;
   if(!sources.length)return {score:null,notice:'No pitched staves in this part.'};
   const warnings=[];
@@ -97,11 +99,25 @@ export function buildProjection(model,source,trackIndex,kind,tuning,settings,max
       // alphaTab 1.9 stores keys on staff bars. MasterBar's legacy setter
       // dereferences score.tracks[0].staves[0].bars before they exist.
       const keyBar=sources[0]?.bars[bi];
-      for(const k of ['keySignature','keySignatureType'])if(keyBar?.[k]!==undefined)bar[k]=keyBar[k];
+      if(keyBar){
+        bar.keySignature=transposeSignature(keyBar.keySignature,Number(keyBar.keySignatureType)===1,semitones);
+        if(keyBar.keySignatureType!==undefined)bar.keySignatureType=keyBar.keySignatureType;
+      }
       for(const src of sources)for(const sourceVoice of src.bars[bi]?.voices??[]){
         const voice=new model.Voice();bar.addVoice(voice);
         for(const sourceBeat of sourceVoice.beats){
-          const beat=copyBeat(model,sourceBeat);voice.addBeat(beat);
+          const beat=copyBeat(model,sourceBeat);voice.addBeat(beat);sourceBeats.set(beat,sourceBeat);
+          // Chord names are semantic annotations, not imported fingerings.
+          // Only show on the upper staff of an inferred grand staff.
+          const chordName=di===0?options.chordName?.(sourceBeat):null;
+          if(chordName&&model.Chord&&staff.addChord){
+            const id='lab-chord:'+chordName;
+            if(!staff.hasChord(id)){
+              const chord=new model.Chord();chord.name=chordName;chord.showName=true;
+              chord.showDiagram=false;chord.showFingering=false;staff.addChord(id,chord);
+            }
+            beat.chordId=id;
+          }
           for(const {note,m} of notesFor(sourceBeat)){
             if(kind==='grand'&&splitStaff(m)!==di)continue;
             if(kind==='inferred-tab'){
@@ -118,5 +134,6 @@ export function buildProjection(model,source,trackIndex,kind,tuning,settings,max
   out.finish(settings);
   const notice=kind==='inferred-tab'?warnings.length?warnings.join(' · '):'Highest available string; distinct strings at each onset. Not a hand-position or sustain-aware fingering algorithm.':
     'Concert-pitch notes projected by range; original rhythms retained.';
-  return {score:out,notice};
+  return {score:out,notice,sourceBeats};
 }
+

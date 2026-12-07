@@ -26,30 +26,81 @@
 .panel-body #view-guitar summary{cursor:pointer}
 .panel-body #view-guitar details input{width:100%;padding:3px 5px;font-size:12px}
 .panel-body #view-guitar details p{margin:3px 0}
-.panel-body #view-notation>p{display:none}
+.panel-body #view-notation>p:not(#source-offset){display:none}
 @media(pointer:coarse){#dock,#dock [class*="dockview-theme"]{--dv-tabs-and-actions-container-height:30px}.panel-controls select,.panel-controls button{min-height:28px;font-size:12px}.panel-controls .fit-control{min-height:28px}}
 .projection-wrap{position:relative;min-height:100px}.projection-overlay{position:absolute;inset:0;pointer-events:none;z-index:2}.projection-notice{font-size:11px;max-height:6em;overflow:auto}.projection>p{margin:3px 0}.panel-body .projection{min-width:0}.panel-body .projection-wrap{overflow:visible}
+/* Fixed-height application shell. Only panels scroll when docking is available. */
+main{max-width:none;padding:0;margin:0;display:flex;flex-direction:column;min-width:0;gap:0}
+body.docked{overflow:hidden}
+body.docked main{height:100vh;height:100dvh;min-height:0;overflow:hidden}
+#app-toolbar{display:flex;align-items:center;gap:6px;flex-wrap:wrap;padding:5px 8px;background:white;border-bottom:1px solid var(--border);flex:none;font-size:12px}
+#app-toolbar h1{font-size:16px;white-space:nowrap;margin-right:4px}
+#app-toolbar label,.harmony-bar label{display:flex;align-items:center;gap:4px;font-size:11px;white-space:nowrap}
+#app-toolbar button,#app-toolbar select,.harmony-bar select,.harmony-bar button{font-size:12px;padding:3px 6px;min-height:26px;max-width:100%}
+#app-toolbar #track{max-width:130px}#app-toolbar #key{max-width:130px}#app-toolbar #mode{max-width:110px}
+#legend{display:flex;flex-wrap:nowrap;gap:3px;margin:0;min-width:0}
+.chip{padding:1px 5px;white-space:nowrap;font-size:11px}
+.harmony-bar{display:flex;flex-wrap:wrap;align-items:center;gap:5px 10px;padding:4px 8px;background:#fff;border-bottom:1px solid var(--border);font-size:12px;flex:none;min-width:0}
+#harmony{max-width:190px}#chord-readout{font-weight:600;min-width:0;overflow-wrap:anywhere}
+#dock{flex:1;min-height:0;height:auto;width:100%;border:0;border-radius:0}
+#app-status{display:flex;flex-wrap:wrap;align-items:baseline;gap:2px 10px;padding:3px 8px;background:white;border-top:1px solid var(--border);flex:none;font-size:11px;min-width:0}
+#status,#layout-status,#readout,#detail{margin:0;min-height:0;font-size:11px;overflow-wrap:anywhere}
+#status{min-width:100px;flex:1;color:#657288;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+#readout{font-weight:650;max-width:100%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+#detail{color:#657288}#layout-status:empty{display:none}
+#app-status a{white-space:nowrap}
+dialog{border:1px solid var(--border);border-radius:10px;padding:16px;max-width:calc(100% - 24px);width:430px;color:inherit;box-shadow:0 8px 32px #0002}
+dialog::backdrop{background:#18233666}dialog header{display:flex;justify-content:space-between;align-items:center;gap:8px;margin-bottom:10px}
+dialog header h2{margin:0}dialog label{margin:8px 0}dialog p{font-size:13px}dialog .toolbar{margin:0;padding:0;border:0}
+#panel-toolbar{margin:0}#panel-toolbar label{margin:0}
+#view-parking:not(.parked){padding:8px}
+.instrument.harmony-active [data-midi]:not(.chord-tone):not(.linked){opacity:.27}
+.instrument .chord-tone{stroke:#30496a!important;stroke-width:1.8!important}
+.instrument .chord-root{stroke:#30496a!important;stroke-width:3!important}
+.instrument .linked{opacity:1;stroke:#143b75!important;stroke-width:3!important;fill:#77a5e5!important}
+.instrument.harmony-active text[data-label-midi]:not(.chord-tone):not(.linked){opacity:.28}
+.instrument text[data-label-midi].chord-tone,.instrument text[data-label-midi].linked{stroke:none!important;fill:#182336!important;opacity:1}
+.chord-symbol{cursor:pointer; text-decoration:underline; text-decoration-style:dotted}
+.chord-symbol:focus{outline:2px solid #204d8c}
+@media(max-width:700px){
+  #app-toolbar{gap:4px;padding:4px 5px}#app-toolbar h1{font-size:14px}
+  #app-toolbar label{gap:2px}#app-toolbar button,#app-toolbar select,.harmony-bar button,.harmony-bar select{min-height:28px}
+  .harmony-bar{padding:3px 5px;gap:3px 6px}#legend{gap:2px}.chip{padding:1px 3px;font-size:10px}
+  #app-status{padding:2px 5px;gap:2px 6px}#status{flex-basis:100%}#app-status a{display:none}
+}
 </style>
 </head>
 <body>
 <main>
-<header><h1>Scale Degree Lab <span class="tag">Import workspace · experimental</span></h1><p>Read-only score exploration · <a href="index.html">Return to the original sandbox</a></p></header>
-<div class="toolbar">
-<label>Local score<input id="file" type="file" accept=".musicxml,.mxl,.xml,.gp,.gp3,.gp4,.gp5,.gpx,.gp6,.gp7,.gp8,.alphatex,.atex"></label>
-<button id="example" disabled>Load rhythm example</button>
-<label>Part<select id="track" disabled></select></label>
-<label>Analysis key<select id="key"><option value="auto">Follow score (major/minor)</option></select></label>
-<label>Mode<select id="mode"><option value="major">Major</option><option value="minor">Natural minor</option><option value="dorian">Dorian</option><option value="phrygian">Phrygian</option><option value="lydian">Lydian</option><option value="mixolydian">Mixolydian</option><option value="locrian">Locrian</option></select></label>
+<header id="app-toolbar">
+<h1>Scale Degree Lab</h1>
+<button id="open-import" type="button">Import…</button>
+<button id="open-layout" type="button" disabled>Layout…</button>
+<label>Part <select id="track" disabled aria-label="Part"></select></label>
+<label>Analysis <select id="key" aria-label="Analysis key"><option value="auto">Follow score</option></select></label>
+<label>Mode <select id="mode" aria-label="Analysis mode"><option value="major">Major</option><option value="minor">Natural minor</option><option value="dorian">Dorian</option><option value="phrygian">Phrygian</option><option value="lydian">Lydian</option><option value="mixolydian">Mixolydian</option><option value="locrian">Locrian</option></select></label>
+<label>Transpose <select id="transpose" aria-label="Transpose derived views in semitones" title="Shift derived pitches, keys and chords, not the source score" disabled><option value="0">0 st</option></select></label>
+</header>
+<div class="harmony-bar">
+<div id="legend" aria-label="Scale degree colors"></div>
+<label>Harmony <select id="harmony" aria-label="Pin a chord annotation"><option value="auto">Follow score</option><option value="off">Off</option></select></label>
+<button id="pin-chord" type="button" disabled>Pin</button>
+<span id="chord-readout" aria-live="polite">No chord selected</span>
 </div>
-<p id="status" role="status">Loading notation engine…</p>
-<section class="sticky"><div id="readout" class="readout">Hover or tap a note</div><div id="detail" class="detail">The imported score is never edited.</div><div id="legend"></div></section>
-<div id="panel-toolbar" hidden><label>View<select id="add-view"><option value="notation">Source score</option><option value="grand">Grand staff</option><option value="gstaff">Guitar staff</option><option value="inferred-tab">Inferred tablature</option><option value="piano">Piano</option><option value="guitar">Guitar fretboard</option></select></label><label>Dock<select id="dock-direction"><option value="below">Below</option><option value="right">Right</option><option value="within">As tab</option><option value="left">Left</option><option value="above">Above</option></select></label><button id="add-panel">Add panel</button><button id="reset-layout">Reset layout</button></div><p id="layout-status" role="status"></p><div id="dock" hidden></div><div id="view-parking"><section id="view-notation"><h2>Source score</h2><p>Native alphaTab rendering of the imported part, including staff notation and/or tablature. Hover or tap a notehead or tab number; hover an instrument pitch to find matching notes. The scale-degree lane overlay is not implemented yet.</p><div id="score-wrap"><div id="score"></div><div id="overlay" aria-hidden="true"></div></div></section>
+<dialog id="import-dialog"><header><h2>Import score</h2><form method="dialog"><button aria-label="Close import dialog">Close</button></form></header>
+<label>Local score<input id="file" type="file" accept=".musicxml,.mxl,.xml,.gp,.gp3,.gp4,.gp5,.gpx,.gp6,.gp7,.gp8,.alphatex,.atex"></label>
+<button id="example" disabled>Load rhythm / harmony example</button>
+<p id="import-status" role="status"></p>
+<p>MusicXML, Guitar Pro and alphaTex. Files stay in this browser; the original score is never edited. <a href="index.html">Open editable sandbox</a>.</p></dialog>
+<dialog id="layout-dialog"><header><h2>Panel layout</h2><form method="dialog"><button aria-label="Close layout dialog">Close</button></form></header>
+<div id="panel-toolbar" hidden><label>View<select id="add-view"><option value="notation">Source score</option><option value="grand">Grand staff</option><option value="gstaff">Guitar staff</option><option value="inferred-tab">Inferred tablature</option><option value="piano">Piano</option><option value="guitar">Guitar fretboard</option></select></label><label>Dock<select id="dock-direction"><option value="below">Below</option><option value="right">Right</option><option value="within">As tab</option><option value="left">Left</option><option value="above">Above</option></select></label><button id="add-panel">Add panel</button><button id="reset-layout">Reset layout</button></div></dialog>
+<div id="dock" hidden></div><div id="view-parking"><section id="view-notation"><h2>Source score</h2><p>Native alphaTab rendering of the original imported part, including staff notation and/or tablature. Transposition affects derived views only. Hover or tap a notehead or tab number; hover an instrument pitch to find matching notes. The scale-degree lane overlay is not implemented yet.</p><p id="source-offset" class="projection-notice" hidden>Original source (derived views are transposed).</p><div id="score-wrap"><div id="score"></div><div id="overlay" aria-hidden="true"></div></div></section>
 <section id="view-grand" class="projection"><h2>Grand staff · inferred concert pitch</h2><p>Concert pitch; split at middle C.</p><p id="grand-notice" class="projection-notice" role="status">Load a score to see this view.</p><div class="projection-wrap"><div id="grand-score"></div><div id="grand-overlay" class="projection-overlay" aria-hidden="true"></div></div></section>
 <section id="view-gstaff" class="projection"><h2>Guitar staff · inferred, written one octave higher</h2><p>Sounding pitches are unchanged.</p><p id="gstaff-notice" class="projection-notice" role="status">Load a score to see this view.</p><div class="projection-wrap"><div id="gstaff-score"></div><div id="gstaff-overlay" class="projection-overlay" aria-hidden="true"></div></div></section>
 <section id="view-inferred-tab" class="projection"><h2>Inferred tablature</h2><p>Uses lab guitar tuning; highest available distinct strings at each onset.</p><p id="inferred-tab-notice" class="projection-notice" role="status">Load a score to see this view.</p><div class="projection-wrap"><div id="inferred-tab-score"></div><div id="inferred-tab-overlay" class="projection-overlay" aria-hidden="true"></div></div></section>
 <section id="view-piano"><h2>Piano · concert pitch</h2><div class="scroll"><svg id="piano" class="instrument" role="group" aria-label="Piano pitches"></svg></div></section>
 <section id="view-guitar"><h2>Guitar · concert pitch</h2><details><summary>Guitar tuning</summary><label>High to low (MIDI note numbers)<input id="tuning" value="64,59,55,50,45,40" style="max-width:280px"></label><p>Equivalent single-note positions; no automatic chord fingering.</p></details><div class="scroll"><svg id="guitar" class="instrument" role="group" aria-label="Guitar pitches"></svg></div></section>
-</div><p class="detail">All files are read in your browser. The notation engine and font load from a pinned public CDN. No score upload, server, editing, MIDI quantization or transposition is performed.</p>
+</div><footer id="app-status"><span id="readout" class="readout">Hover or tap a note</span><span id="detail" class="detail"></span><span id="status" role="status">Loading notation engine…</span><span id="layout-status" role="status"></span><a href="index.html">Editable sandbox</a></footer>
 </main>
 <script type="module" src="import-workspace.mjs"></script>
 </body></html>

@@ -1,34 +1,173 @@
 import {buildProjection,PROJECTION_VIEWS} from './score-projections.mjs';
 import {setupPanels} from './panels.mjs';
+import {chordTimeline,chordAtBeat,interpretChord} from './harmony.mjs';
 const BASE='https://cdn.jsdelivr.net/npm/@coderline/alphatab@1.9.0/dist/';
 const $=id=>document.getElementById(id);
-import {mod,COLORS,STEPS,LETTERS,NATURAL,TONICS,MINOR,ROOTS,makeKey,degree,pitchName,color,tuningForInput} from './theory.mjs';
+import {mod,COLORS,STEPS,LETTERS,NATURAL,TONICS,MINOR,ROOTS,makeKey,degree,pitchName,color,tuningForInput,transposeSignature,transposePitch} from './theory.mjs';
+for(let semitones=-12;semitones<=12;semitones++)if(semitones)$('transpose').add(new Option((semitones>0?'+':'')+semitones+' st',String(semitones)));
+for(const option of [...$('transpose').options].sort((a,b)=>Number(a.value)-Number(b.value)))$('transpose').append(option);
+$('transpose').value='0';
+$('open-import').onclick=()=>$('import-dialog').showModal();
+$('open-layout').onclick=()=>$('layout-dialog').showModal();
+$('mode').disabled=true;
 for(const root of ROOTS){const o=document.createElement('option');o.value=root;o.textContent=root;$('key').append(o)}
 // alphaTab owns the imported musical model and layout; the lab owns only
 // selection, harmonic analysis, and projections of sounding pitches.
 let alphaTab,api,score=null,trackIndex=0,activeBar=null,selected=[],pinned=[],pinnedBeat=null,tuning=[64,59,55,50,45,40],geometry=[],analysis=makeKey('C','major'),pitchRange=[40,84],requestId=0;
-function status(message,error=false){$('status').textContent=message;$('status').classList.toggle('error',error)}
-function keyForBar(bar){if($('key').value!=='auto')return makeKey($('key').value,$('mode').value);const index=bar?.index??0;const b=score?.tracks?.[trackIndex]?.staves?.[0]?.bars?.[index];const k=Number(b?.keySignature??0);const minor=Number(b?.keySignatureType??0)===1;return makeKey((minor?MINOR:TONICS)[Math.max(0,Math.min(14,k+7))]??'C',minor?'minor':'major')}
+let semitones=0,tonal=null,tonalFailed=false,chords=[],contextBeat=null,pinnedChord=null,chordHover=null;
+const chordCache=new Map();let activeChord=null,sourceChordNames=new WeakMap();
+const projectedSources=new Map();let labelEvents=new WeakMap();
+function status(message,error=false){for(const id of ['status','import-status']){const el=$(id);el.textContent=message;el.title=message;el.classList.toggle('error',error)}}
+function pitchInView(note,source){const midi=sounding(note);return midi===null?null:source?transposePitch(midi,semitones):midi}
+function writtenChord(event){
+  if(!event)return null;
+  if(!chordCache.has(event))chordCache.set(event,interpretChord(event,semitones,tonal));
+  return chordCache.get(event);
+}
+function updateHarmony(){
+  const mode=$('harmony').value;
+  const event=mode==='off'?null:chordHover??pinnedChord??chordAtBeat(chords,contextBeat);
+  activeChord=writtenChord(event);
+  const message=!activeChord?(mode==='off'?'Harmony off':'No chord at this position'):
+    activeChord.name+(activeChord.notes.length?' · '+activeChord.notes.join(' '):
+      activeChord.kind==='diagram'?' · imported voicing':activeChord.kind==='none'?' · no chord':
+      tonalFailed?' · chord library unavailable':!tonal?' · loading chord library':' · unrecognized chord');
+  $('chord-readout').textContent=message;
+  $('chord-readout').title=message;
+  $('pin-chord').disabled=mode==='off'||!event;
+  $('pin-chord').textContent=pinnedChord?'Unpin':'Pin';
+  for(const id of ['piano','guitar']){
+    const el=$(id),pcs=new Set(activeChord?.pcs??[]);
+    el.classList.toggle('harmony-active',pcs.size>0);
+    for(const element of el.querySelectorAll('[data-midi],[data-label-midi]')){
+      const pc=mod(Number(element.dataset.midi??element.dataset.labelMidi),12);
+      element.classList.toggle('chord-tone',pcs.has(pc));
+      element.classList.toggle('chord-root',pcs.has(pc)&&pc===activeChord?.root);
+    }
+  }
+}
+function chooseChord(event){
+  pinnedChord=event;chordHover=null;
+  $('harmony').value=event?String(chords.indexOf(event)):'auto';
+  updateHarmony();
+}
+function populateHarmony(){
+  const el=$('harmony');el.replaceChildren(new Option('Follow score','auto'),new Option('Off','off'));
+  chords.forEach((event,i)=>{const name=writtenChord(event)?.name??event.name;el.add(new Option('M'+(event.bar+1)+' · '+name,String(i)))});
+  el.value=pinnedChord?String(chords.indexOf(pinnedChord)):'auto';
+}
+function updatePitchRange(){
+  const notes=trackNotes(score?.tracks?.[trackIndex]).map(n=>n.midi+semitones);
+  const low=notes.reduce((a,b)=>Math.min(a,b),48),high=notes.reduce((a,b)=>Math.max(a,b),84);
+  pitchRange=[Math.max(0,low-mod(low,12)),Math.min(127,high)];
+}
+function updateChordCache(){const mode=$('harmony').value;chordCache.clear();populateHarmony();if(mode==='off')$('harmony').value='off';updateHarmony()}
+
+function keyForBar(bar){if($('key').value!=='auto')return makeKey($('key').value,$('mode').value);const index=bar?.index??0;const b=score?.tracks?.[trackIndex]?.staves?.[0]?.bars?.[index];const minor=Number(b?.keySignatureType??0)===1;const k=transposeSignature(b?.keySignature??0,minor,semitones);return makeKey((minor?MINOR:TONICS)[Math.max(0,Math.min(14,k+7))]??'C',minor?'minor':'major')}
 function sounding(note){const value=note?.realValue;return Number.isInteger(value)&&value>=0&&value<=127&&!note?.isPercussion?value:null}
 function trackNotes(track){const result=[];for(const staff of track?.staves??[]){for(const bar of staff.bars){for(const voice of bar.voices){for(const beat of voice.beats){for(const note of beat.notes){const midi=sounding(note);if(midi!==null)result.push({note,beat,bar:bar.masterBar,midi})}}}}}return result}
 function svg(parent,tag,attrs={},label){const e=document.createElementNS('http://www.w3.org/2000/svg',tag);for(const [k,v] of Object.entries(attrs))e.setAttribute(k,String(v));if(label!==undefined)e.textContent=label;parent.append(e);return e}
 function setup(id,w,h){const p=$(id);p.replaceChildren();p.setAttribute('viewBox','0 0 '+w+' '+h);return p}
 function drawLegend(){const el=$('legend');el.replaceChildren();for(const d of analysis.scale){const c=document.createElement('span');c.className='chip';c.style.background=COLORS[d.degree-1];c.textContent=d.degree+' · '+d.name;el.append(c)}}
-function drawPiano(){const [low,high]=pitchRange,white=[],black=[];let x=9;for(let m=low;m<=high;m++){if(NATURAL.includes(mod(m,12))){white.push({m,x});x+=28}else if(x>0)black.push({m,x:x-9})}const p=setup('piano',Math.max(x+9,28),112);for(const {m,x} of white){svg(p,'rect',{x,y:0,width:28,height:108,rx:2,stroke:'#8490a0',fill:color(m,analysis)||'#fff','data-midi':m});svg(p,'text',{x:x+14,y:100,'text-anchor':'middle','font-size':9,'pointer-events':'none'},pitchName(m,analysis));if(degree(m,analysis))svg(p,'text',{x:x+14,y:85,'text-anchor':'middle','font-size':10,'pointer-events':'none'},degree(m,analysis).degree)}for(const {m,x} of black){svg(p,'rect',{x,y:0,width:18,height:65,rx:2,stroke:'#263246',fill:color(m,analysis)||'#283345','data-midi':m});if(degree(m,analysis))svg(p,'text',{x:x+9,y:56,'text-anchor':'middle','font-size':9,'pointer-events':'none'},degree(m,analysis).degree)}}
-function drawGuitar(){const p=setup('guitar',1000,190),w=50,left=50;for(let f=0;f<=18;f++){const x=left+(f+.5)*w;svg(p,'text',{x,y:14,'font-size':11,'text-anchor':'middle'},f);svg(p,'line',{x1:left+f*w,x2:left+f*w,y1:20,y2:174,stroke:'#b5a899','stroke-width':f===1?3:1})}for(let s=0;s<6;s++){const y=32+s*26;svg(p,'text',{x:42,y:y+4,'font-size':10,'text-anchor':'end'},pitchName(tuning[s],analysis));svg(p,'line',{x1:left,x2:1000,y1:y,y2:y,stroke:'#9c8c7a'});for(let f=0;f<=18;f++){const m=tuning[s]+f,x=left+(f+.5)*w,d=degree(m,analysis);svg(p,'circle',{cx:x,cy:y,r:10,fill:color(m,analysis)||'#eee9e1',stroke:'#9b9b9b','data-midi':m});svg(p,'text',{x,y:y+3.5,'text-anchor':'middle','font-size':10,'pointer-events':'none'},d?.degree??'·')}}}
+function drawPiano(){const [low,high]=pitchRange,white=[],black=[];let x=9;for(let m=low;m<=high;m++){if(NATURAL.includes(mod(m,12))){white.push({m,x});x+=28}else if(x>0)black.push({m,x:x-9})}const p=setup('piano',Math.max(x+9,28),112);for(const {m,x} of white){svg(p,'rect',{x,y:0,width:28,height:108,rx:2,stroke:'#8490a0',fill:color(m,analysis)||'#fff','data-midi':m});svg(p,'text',{x:x+14,y:100,'text-anchor':'middle','font-size':9,'pointer-events':'none','data-label-midi':m},pitchName(m,analysis));if(degree(m,analysis))svg(p,'text',{x:x+14,y:85,'text-anchor':'middle','font-size':10,'pointer-events':'none','data-label-midi':m},degree(m,analysis).degree)}for(const {m,x} of black){svg(p,'rect',{x,y:0,width:18,height:65,rx:2,stroke:'#263246',fill:color(m,analysis)||'#283345','data-midi':m});if(degree(m,analysis))svg(p,'text',{x:x+9,y:56,'text-anchor':'middle','font-size':9,'pointer-events':'none','data-label-midi':m},degree(m,analysis).degree)}}
+function drawGuitar(){const p=setup('guitar',1000,190),w=50,left=50;for(let f=0;f<=18;f++){const x=left+(f+.5)*w;svg(p,'text',{x,y:14,'font-size':11,'text-anchor':'middle'},f);svg(p,'line',{x1:left+f*w,x2:left+f*w,y1:20,y2:174,stroke:'#b5a899','stroke-width':f===1?3:1})}for(let s=0;s<6;s++){const y=32+s*26;svg(p,'text',{x:42,y:y+4,'font-size':10,'text-anchor':'end'},pitchName(tuning[s],analysis));svg(p,'line',{x1:left,x2:1000,y1:y,y2:y,stroke:'#9c8c7a'});for(let f=0;f<=18;f++){const m=tuning[s]+f,x=left+(f+.5)*w,d=degree(m,analysis);svg(p,'circle',{cx:x,cy:y,r:10,fill:color(m,analysis)||'#eee9e1',stroke:'#9b9b9b','data-midi':m});svg(p,'text',{x,y:y+3.5,'text-anchor':'middle','font-size':10,'pointer-events':'none','data-label-midi':m},d?.degree??'·')}}}
 function redrawInstruments(){drawLegend();drawPiano();drawGuitar();highlight(selected)}
-function highlight(values){selected=[...new Set(values)];const pitches=new Set(selected);for(const e of document.querySelectorAll('.instrument [data-midi]'))e.classList.toggle('linked',pitches.has(Number(e.dataset.midi)));const overlay=$('overlay');overlay.replaceChildren();for(const {midi,box} of geometry){if(!pitches.has(midi))continue;const marker=document.createElement('div');marker.className='mark';Object.assign(marker.style,{left:(box.x-2)+'px',top:(box.y-2)+'px',width:(box.w+4)+'px',height:(box.h+4)+'px'});overlay.append(marker)}drawProjectionHighlights()}
-function setSelection(values,beat=null){if(beat?.voice?.bar?.masterBar)activeBar=score?.masterBars?.[beat.voice.bar.masterBar.index]??beat.voice.bar.masterBar;const k=keyForBar(activeBar);const changed=k.root!==analysis.root||k.mode!==analysis.mode;analysis=k;selected=values;if(changed)redrawInstruments();else highlight(values);$('readout').textContent=values.length?values.map(m=>pitchName(m,analysis)+(degree(m,analysis)?' · '+degree(m,analysis).degree:' · chromatic')).join(' / '):'Hover or tap a note';const details=[analysis.root+' '+analysis.mode];if(activeBar)details.push('Measure '+(activeBar.index+1));if(beat){details.push('Duration: '+beat.duration+(beat.dots?' · dots '+beat.dots:''));if(beat.tupletNumerator>1)details.push('Tuplet '+beat.tupletNumerator+':'+beat.tupletDenominator)}$('detail').textContent=details.join(' | ')}
-function restoreSelection(){setSelection(pinned,pinnedBeat)}
-function geometryFor(instance){const found=[];const lookup=instance.boundsLookup??instance.renderer?.boundsLookup;for(const system of lookup?.staffSystems??[]){for(const master of system.bars??[]){for(const bar of master.bars??[]){for(const beat of bar.beats??[]){for(const n of beat.notes??[]){const midi=sounding(n.note),box=n.noteHeadBounds;if(midi!==null&&box&&[box.x,box.y,box.w,box.h].every(Number.isFinite))found.push({midi,box})}}}}}return found}
-function collectGeometry(){geometry=geometryFor(api);highlight(selected)}
-function scoreHit(e,pin=false,instance=api,container=$('score')){const lookup=instance?.boundsLookup??instance?.renderer?.boundsLookup;if(!lookup)return;const rect=container.getBoundingClientRect(),x=e.clientX-rect.left,y=e.clientY-rect.top;const beat=lookup.getBeatAtPos(x,y);if(!beat){if(!pin)restoreSelection();return}const note=lookup.getNoteAtPos(beat,x,y);const values=(note?[note]:beat.notes??[]).map(sounding).filter(m=>m!==null);if(pin){pinned=values;pinnedBeat=beat}setSelection(values,beat)}
-function changeTrack(){if(!score)return;trackIndex=Number($('track').value);const track=score.tracks[trackIndex];if(!track)return;const notes=trackNotes(track);const m=notes.map(n=>n.midi);const low=m.reduce((a,b)=>Math.min(a,b),48),high=m.reduce((a,b)=>Math.max(a,b),84);pitchRange=[Math.max(0,low-mod(low,12)),high];const sourceTuning=track.staves.find(s=>s.tuning?.length===6)?.tuning;if(sourceTuning){const parsed=tuningForInput(Array.from(sourceTuning).join(','));if(parsed)tuning=parsed}else tuning=[64,59,55,50,45,40];$('tuning').value=tuning.join(',');activeBar=score.masterBars[0];analysis=keyForBar(activeBar);selected=[];pinned=[];pinnedBeat=null;geometry=[];redrawInstruments();setSelection([]);api.renderScore(score,[trackIndex]);renderProjections();status((score.title||'Untitled')+' · '+(track.name||'Part '+(trackIndex+1))+' · '+score.masterBars.length+' measures · '+notes.length+' pitched notes')}
-function loadScore(next){if(!next?.tracks?.length)throw Error('No score parts found');score=next;$('track').replaceChildren();score.tracks.forEach((t,i)=>{const o=document.createElement('option');o.value=i;o.textContent=t.name||'Part '+(i+1);$('track').append(o)});$('track').disabled=false;$('track').value='0';changeTrack()}
-const EXAMPLE='<?xml version="1.0" encoding="UTF-8"?><score-partwise version="4.0"><work><work-title>Rhythm example</work-title></work><part-list><score-part id="P1"><part-name>Piano</part-name></score-part></part-list><part id="P1"><measure number="1"><attributes><divisions>2</divisions><key><fifths>1</fifths><mode>major</mode></key><time><beats>4</beats><beat-type>4</beat-type></time><clef><sign>G</sign><line>2</line></clef></attributes><note><pitch><step>G</step><octave>4</octave></pitch><duration>2</duration><type>quarter</type></note><note><pitch><step>A</step><octave>4</octave></pitch><duration>1</duration><type>eighth</type></note><note><pitch><step>B</step><octave>4</octave></pitch><duration>1</duration><type>eighth</type></note><note><rest/><duration>2</duration><type>quarter</type></note><note><pitch><step>D</step><octave>5</octave></pitch><duration>2</duration><type>quarter</type></note><note><chord/><pitch><step>B</step><octave>4</octave></pitch><duration>2</duration><type>quarter</type></note></measure><measure number="2"><note><pitch><step>F</step><alter>1</alter><octave>4</octave></pitch><duration>3</duration><type>quarter</type><dot/></note><note><pitch><step>E</step><octave>4</octave></pitch><duration>1</duration><type>eighth</type></note><note><pitch><step>G</step><octave>4</octave></pitch><duration>4</duration><type>half</type></note></measure></part></score-partwise>';
+function highlight(values){selected=[...new Set(values)];const pitches=new Set(selected);for(const e of document.querySelectorAll('.instrument [data-midi],.instrument [data-label-midi]'))e.classList.toggle('linked',pitches.has(Number(e.dataset.midi??e.dataset.labelMidi)));updateHarmony();const overlay=$('overlay');overlay.replaceChildren();for(const {midi,box} of geometry){if(!pitches.has(midi))continue;const marker=document.createElement('div');marker.className='mark';Object.assign(marker.style,{left:(box.x-2)+'px',top:(box.y-2)+'px',width:(box.w+4)+'px',height:(box.h+4)+'px'});overlay.append(marker)}drawProjectionHighlights()}
+function setSelection(values,beat=null){if(beat)contextBeat=beat;if(beat?.voice?.bar?.masterBar)activeBar=score?.masterBars?.[beat.voice.bar.masterBar.index]??beat.voice.bar.masterBar;const k=keyForBar(activeBar);const changed=k.root!==analysis.root||k.mode!==analysis.mode;analysis=k;selected=values;if(changed)redrawInstruments();else highlight(values);$('readout').textContent=values.length?values.map(m=>pitchName(m,analysis)+(degree(m,analysis)?' · '+degree(m,analysis).degree:' · chromatic')).join(' / '):'Hover or tap a note';const details=[analysis.root+' '+analysis.mode];if(activeBar)details.push('Measure '+(activeBar.index+1));if(beat){details.push('Duration: '+beat.duration+(beat.dots?' · dots '+beat.dots:''));if(beat.tupletNumerator>1)details.push('Tuplet '+beat.tupletNumerator+':'+beat.tupletDenominator)}$('detail').textContent=details.join(' · ');$('readout').title=$('readout').textContent}
+function restoreSelection(){chordHover=null;setSelection(pinned,pinnedBeat)}
+function geometryFor(instance,source=false){const found=[];const lookup=instance.boundsLookup??instance.renderer?.boundsLookup;for(const system of lookup?.staffSystems??[]){for(const master of system.bars??[]){for(const bar of master.bars??[]){for(const beat of bar.beats??[]){for(const n of beat.notes??[]){const midi=pitchInView(n.note,source),box=n.noteHeadBounds;if(midi!==null&&box&&[box.x,box.y,box.w,box.h].every(Number.isFinite))found.push({midi,box})}}}}}return found}
+// alphaTab's SVG chord names are text. Decorate matching, geometrically
+// associated chord labels after rendering. The harmony selector and beat
+// tracking also work when a notation engine renders labels as paths.
+function labelChords(instance,container,source){
+  const lookup=instance.boundsLookup??instance.renderer?.boundsLookup;
+  if(!lookup?.findBeat||!container.clientWidth)return;
+  const candidates=new Map(),rect=container.getBoundingClientRect();
+  const lookupBeat=source?null:projectedSources.get(instance);
+  if(!source&&!lookupBeat)return;
+  const add=(beat,event)=>{
+    if(!event)return;
+    const bounds=lookup.findBeat(beat);
+    for(const b of Array.isArray(bounds)?bounds:bounds?[bounds]:[]){
+      const box=b.realBounds??b.visualBounds;
+      if(!box)continue;
+      const name=source?event.name:writtenChord(event)?.name;
+      if(!name)continue;
+      if(!candidates.has(name))candidates.set(name,[]);
+      candidates.get(name).push({event,x:b.onNotesX??box.x,y:box.y,box});
+    }
+  };
+  if(source){for(const event of chords)add(event.beat,event)}
+  else for(const staff of instance.score?.tracks?.[0]?.staves??[])
+    for(const bar of staff.bars)for(const voice of bar.voices)for(const beat of voice.beats){
+      const input=lookupBeat.get(beat);if(input?.chord)add(beat,sourceChordNames.get(input));
+    }
+  for(const text of container.querySelectorAll('svg text')){
+    const name=text.textContent.trim(),group=candidates.get(name);if(!group)continue;
+    const box=text.getBoundingClientRect(),x=box.left-rect.left,y=box.top-rect.top;
+    let best=null,distance=Infinity;
+    for(const c of group){const dx=Math.abs(x-c.x),dy=Math.abs(y-c.y);const d=dx+dy*2;if(dx<Math.max(50,c.box.w)&&dy<150&&d<distance){best=c;distance=d}}
+    if(!best)continue;
+    labelEvents.set(text,best.event);text.classList.add('chord-symbol');text.setAttribute('tabindex','0');text.setAttribute('role','button');text.setAttribute('aria-label','Pin '+name);
+    text.onkeydown=e=>{if(e.key==='Enter'||e.key===' '){e.preventDefault();chooseChord(best.event);setSelection([],best.event.beat)}};
+  }
+}
+function collectGeometry(){geometry=geometryFor(api,true);labelChords(api,$('score'),true);highlight(selected)}
+
+function scoreHit(e,pin=false,instance=api,container=$('score')){
+  if($('harmony').value!=='off'){
+    const target=e.target.closest?.('text'),event=target&&labelEvents.get(target);
+    if(event){
+      if(pin){chooseChord(event);pinned=[];pinnedBeat=event.beat}else chordHover=event;
+      setSelection([],event.beat);return;
+    }
+  }
+  chordHover=null;
+  const lookup=instance?.boundsLookup??instance?.renderer?.boundsLookup;if(!lookup)return;
+  const rect=container.getBoundingClientRect(),x=e.clientX-rect.left,y=e.clientY-rect.top;
+  const beat=lookup.getBeatAtPos(x,y);if(!beat){if(!pin)restoreSelection();return}
+  const source=instance===api;
+  const sourceBeat=source?beat:projectedSources.get(instance)?.get(beat);
+  if(!sourceBeat)return;
+  const note=lookup.getNoteAtPos(beat,x,y);
+  const values=(note?[note]:beat.notes??[]).map(n=>pitchInView(n,source)).filter(m=>m!==null);
+  if(pin){pinned=values;pinnedBeat=sourceBeat}
+  setSelection(values,sourceBeat);
+  if(source&&semitones&&values.length){
+    const original=values.map(m=>pitchName(m-semitones,makeKey('C','major'))).join(' / ');
+    $('detail').textContent+=' · source '+original+' → derived';
+  }
+}
+function changeTrack(){if(!score)return;trackIndex=Number($('track').value);const track=score.tracks[trackIndex];if(!track)return;const notes=trackNotes(track);if(notes.some(n=>transposePitch(n.midi,semitones)===null)){semitones=0;$('transpose').value='0';$('source-offset').hidden=true}updatePitchRange();const sourceTuning=track.staves.find(s=>s.tuning?.length===6)?.tuning;if(sourceTuning){const parsed=tuningForInput(Array.from(sourceTuning).join(','));if(parsed)tuning=parsed}else tuning=[64,59,55,50,45,40];$('tuning').value=tuning.join(',');activeBar=score.masterBars[0];analysis=keyForBar(activeBar);selected=[];pinned=[];pinnedBeat=null;geometry=[];
+  chords=chordTimeline(track);sourceChordNames=new WeakMap();labelEvents=new WeakMap();
+  for(const event of chords)sourceChordNames.set(event.beat,event);
+  // Deduplicated cross-staff annotations still resolve by their own symbol.
+  for(const staff of track.staves)for(const bar of staff.bars)for(const voice of bar.voices)for(const beat of voice.beats){
+    if(beat.chord&&!sourceChordNames.has(beat)){const event=chordAtBeat(chords,beat);if(event?.name===beat.chord.name)sourceChordNames.set(beat,event)}
+  }
+  contextBeat=track.staves[0]?.bars[0]?.voices[0]?.beats[0]??null;pinnedChord=null;chordHover=null;
+  chordCache.clear();populateHarmony();redrawInstruments();setSelection([]);api.renderScore(score,[trackIndex]);renderProjections();status((score.title||'Untitled')+' · '+(track.name||'Part '+(trackIndex+1))+' · '+score.masterBars.length+' measures · '+notes.length+' pitched notes')}
+function loadScore(next){if(!next?.tracks?.length)throw Error('No score parts found');score=next;semitones=0;$('source-offset').hidden=true;$('transpose').value='0';$('transpose').disabled=false;$('track').replaceChildren();score.tracks.forEach((t,i)=>{const o=document.createElement('option');o.value=i;o.textContent=t.name||'Part '+(i+1);$('track').append(o)});$('track').disabled=false;$('track').value='0';changeTrack()}
+const EXAMPLE='<?xml version="1.0" encoding="UTF-8"?><score-partwise version="4.0"><work><work-title>Rhythm example</work-title></work><part-list><score-part id="P1"><part-name>Piano</part-name></score-part></part-list><part id="P1"><measure number="1"><attributes><divisions>2</divisions><key><fifths>1</fifths><mode>major</mode></key><time><beats>4</beats><beat-type>4</beat-type></time><clef><sign>G</sign><line>2</line></clef></attributes><harmony><root><root-step>G</root-step></root><kind>major-seventh</kind></harmony><note><pitch><step>G</step><octave>4</octave></pitch><duration>2</duration><type>quarter</type></note><note><pitch><step>A</step><octave>4</octave></pitch><duration>1</duration><type>eighth</type></note><note><pitch><step>B</step><octave>4</octave></pitch><duration>1</duration><type>eighth</type></note><note><rest/><duration>2</duration><type>quarter</type></note><note><pitch><step>D</step><octave>5</octave></pitch><duration>2</duration><type>quarter</type></note><note><chord/><pitch><step>B</step><octave>4</octave></pitch><duration>2</duration><type>quarter</type></note></measure><measure number="2"><harmony><root><root-step>D</root-step></root><kind>dominant</kind></harmony><note><pitch><step>F</step><alter>1</alter><octave>4</octave></pitch><duration>3</duration><type>quarter</type><dot/></note><note><pitch><step>E</step><octave>4</octave></pitch><duration>1</duration><type>eighth</type></note><note><pitch><step>G</step><octave>4</octave></pitch><duration>4</duration><type>half</type></note></measure></part></score-partwise>';
 function importBytes(bytes){return alphaTab.importer.ScoreLoader.loadScoreFromBytes(bytes)}
 $('track').onchange=changeTrack;
-$('key').onchange=$('mode').onchange=()=>{analysis=keyForBar(activeBar);redrawInstruments();setSelection(selected)};
+$('key').onchange=$('mode').onchange=()=>{$('mode').disabled=$('key').value==='auto';analysis=keyForBar(activeBar);redrawInstruments();setSelection(selected)};
+$('harmony').onchange=()=>{
+  pinnedChord=chords[Number($('harmony').value)]??null;chordHover=null;
+  if(pinnedChord){contextBeat=pinnedChord.beat;setSelection([],contextBeat)}else updateHarmony();
+};
+$('pin-chord').onclick=()=>{if(pinnedChord)chooseChord(null);else chooseChord(chordHover??chordAtBeat(chords,contextBeat))};
+$('transpose').onchange=()=>{
+  const next=Number($('transpose').value);
+  if(!score||!Number.isInteger(next)||Math.abs(next)>12)return;
+  if(trackNotes(score.tracks[trackIndex]).some(n=>transposePitch(n.midi,next)===null)){
+    $('transpose').value=String(semitones);status('Transposition would exceed the MIDI pitch range.',true);return;
+  }
+  semitones=next;$('source-offset').hidden=!semitones;selected=[];pinned=[];pinnedBeat=null;chordHover=null;
+  updatePitchRange();analysis=keyForBar(activeBar);updateChordCache();
+  redrawInstruments();setSelection([]);collectGeometry();renderProjections();
+  status((score.title||'Untitled')+' · derived views '+(semitones>0?'+':'')+semitones+' st · source unchanged');
+};
 $('tuning').onchange=()=>{const next=tuningForInput($('tuning').value);if(!next){$('tuning').setCustomValidity('Enter six integer MIDI pitches between 0 and 103');$('tuning').reportValidity();return}$('tuning').setCustomValidity('');tuning=next;drawGuitar();renderProjection('inferred-tab');highlight(selected)};
 $('score').addEventListener('pointermove',e=>{if(e.pointerType!=='touch')scoreHit(e)});
 $('score').addEventListener('click',e=>scoreHit(e,true));$('score').addEventListener('pointerleave',restoreSelection);
@@ -46,7 +185,15 @@ function renderProjection(id){
   const instance=projectionApis.get(id);if(!score||!instance)return;
   try{
     projectionGeometry.set(id,[]);$(id+'-overlay').replaceChildren();
-    const result=buildProjection(alphaTab.model,score,trackIndex,id,tuning,instance.settings);
+    const result=buildProjection(alphaTab.model,score,trackIndex,id,tuning,instance.settings,18,{
+      semitones,chordName:beat=>{
+        const event=sourceChordNames.get(beat);
+        if(!event)return null;
+        const chord=writtenChord(event);
+        // A name we cannot transpose must never masquerade as transposed harmony.
+        return semitones&&chord?.kind!=='symbol'&&chord?.kind!=='none'?null:chord?.name;
+      }
+    });projectedSources.set(instance,result.sourceBeats);
     $(id+'-notice').textContent=result.notice;
     $(id+'-score').hidden=!result.score;
     if(result.score)instance.renderScore(result.score,[0]);
@@ -58,13 +205,18 @@ function initProjection(id){
   try{
     const instance=new alphaTab.AlphaTabApi(container,{core:{engine:'svg',fontDirectory:BASE+'font/',useWorkers:false,enableLazyLoading:false,includeNoteBounds:true},display:{scale:scoreScales.get(id)??1},notation:{rhythmMode:2},player:{enablePlayer:false}});
     projectionApis.set(id,instance);
-    instance.postRenderFinished.on(()=>{projectionGeometry.set(id,geometryFor(instance));drawProjectionHighlights()});
+    instance.postRenderFinished.on(()=>{projectionGeometry.set(id,geometryFor(instance));labelChords(instance,container,false);drawProjectionHighlights()});
     instance.error.on(e=>{$(id+'-notice').textContent='Engraving error: '+(e?.message??String(e))});
     container.addEventListener('pointermove',e=>{if(e.pointerType!=='touch')scoreHit(e,false,instance,container)});
     container.addEventListener('click',e=>scoreHit(e,true,instance,container));
     container.addEventListener('pointerleave',restoreSelection);
   }catch(e){$(id+'-notice').textContent='Could not initialize notation view: '+(e?.message??String(e))}
 }
+// Optional theory library: notation and individual notes remain usable if this CDN fails.
+import('https://cdn.jsdelivr.net/npm/tonal@6.4.3/+esm').then(module=>{
+  if(!module.Chord?.get||!module.Note?.chroma||!module.Interval?.fromSemitones)throw Error('Tonal exports unavailable');
+  tonal=module;updateChordCache();if(score)renderProjections();
+}).catch(()=>{tonalFailed=true;updateChordCache()});
 await setupPanels({onScoreScale(id,scale){if(scoreScales.get(id)===scale)return;scoreScales.set(id,scale);const instance=id==='notation'?api:projectionApis.get(id);if(instance){instance.settings.display.scale=scale;instance.updateSettings();if(score&&!(id!=='notation'&&$(id+'-score').hidden))instance.render()}}});
 try{
   alphaTab=await import(BASE+'alphaTab.min.mjs');
@@ -73,7 +225,7 @@ try{
   for(const id of PROJECTION_VIEWS)initProjection(id);
   api.error.on(e=>status('Notation engine: '+(e?.message??String(e)),true));
   $('file').disabled=false;$('example').disabled=false;
-  $('file').onchange=async()=>{const f=$('file').files[0];if(!f)return;const id=++requestId;status('Reading '+f.name+'…');try{if(f.size>20*1024*1024)throw Error('File exceeds the 20 MiB prototype limit');const bytes=new Uint8Array(await f.arrayBuffer());if(id!==requestId)return;const next=/\.(alphatex|atex)$/i.test(f.name)?alphaTab.importer.ScoreLoader.loadAlphaTex(new TextDecoder().decode(bytes)):importBytes(bytes);loadScore(next)}catch(e){status('Import failed: '+(e?.message??String(e)),true)}};
-  $('example').onclick=()=>{++requestId;try{loadScore(importBytes(new TextEncoder().encode(EXAMPLE)))}catch(e){status('Example failed: '+(e?.message??String(e)),true)}};
+  $('file').onchange=async()=>{const f=$('file').files[0];if(!f)return;$('file').value='';const id=++requestId;status('Reading '+f.name+'…');try{if(f.size>20*1024*1024)throw Error('File exceeds the 20 MiB prototype limit');const bytes=new Uint8Array(await f.arrayBuffer());if(id!==requestId)return;const next=/\.(alphatex|atex)$/i.test(f.name)?alphaTab.importer.ScoreLoader.loadAlphaTex(new TextDecoder().decode(bytes)):importBytes(bytes);loadScore(next);$('import-dialog').close()}catch(e){status('Import failed: '+(e?.message??String(e)),true)}};
+  $('example').onclick=()=>{++requestId;try{loadScore(importBytes(new TextEncoder().encode(EXAMPLE)));$('import-dialog').close()}catch(e){status('Example failed: '+(e?.message??String(e)),true)}};
   status('Ready. Select a local file or load the example.');redrawInstruments();
 }catch(e){status('Could not initialize alphaTab: '+(e?.message??String(e)),true)}

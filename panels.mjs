@@ -143,7 +143,7 @@ export async function setupPanels({onScoreScale}){
     const cssReady=new Promise((resolve,reject)=>{css.onload=resolve;css.onerror=()=>reject(Error('Dockview stylesheet unavailable'))});
     document.head.append(css);
     const [library]=await Promise.all([import(CDN+'+esm'),cssReady]);
-    host.hidden=false;toolbar.hidden=false;parking.classList.add('parked');
+    host.hidden=false;toolbar.hidden=false;parking.classList.add('parked');document.body.classList.add('docked');
     api=library.createDockview(host,{theme:library.themeLight,defaultRenderer:'always',createComponent:()=>new Panel()});
     restoring=true;
     let loaded=false;
@@ -154,13 +154,15 @@ export async function setupPanels({onScoreScale}){
     $('add-panel').onclick=()=>{add($('add-view').value,$('dock-direction').value);refreshAdd();save()};
     $('reset-layout').onclick=defaults;
     refreshAdd();save();
+    $('open-layout').disabled=false;
     return api;
   }catch(e){
     restoring=true;
     try{api?.dispose()}catch{}
     for(const node of views.values()){parking.append(node);const svg=node.querySelector('.instrument');if(svg){svg.style.removeProperty('width');svg.style.removeProperty('height');svg.style.removeProperty('min-width');svg.style.removeProperty('max-width');svg.setAttribute('preserveAspectRatio','xMidYMid meet')}}
-    parking.classList.remove('parked');host.hidden=true;toolbar.hidden=true;
+    parking.classList.remove('parked');document.body.classList.remove('docked');host.hidden=true;toolbar.hidden=true;
     announce('Docking unavailable; using stacked views. '+(e?.message??String(e)));
     return null;
   }
 }
+

@@ -30,6 +30,8 @@ test('chord timing follows the actual beat and persists across measures',()=>{
 test('normalization, unknown symbols, explicit diagram fallback, and N.C.',()=>{
   assert.equal(normalizeChordSymbol('D♭Δ7'),'Dbmaj7');
   assert.equal(normalizeChordSymbol('Bø7'),'Bm7b5');
+  assert.equal(normalizeChordSymbol('G7M'),'Gmaj7');
+  assert.equal(normalizeChordSymbol('Cm7M/G'),'CmMaj7/G');
   const {track,beat,staff}=fixture();const events=chordTimeline(track);
   assert.equal(interpretChord(events[2],2,null).kind,'none');
   assert.equal(interpretChord(events[0],0,null).kind,'unknown');

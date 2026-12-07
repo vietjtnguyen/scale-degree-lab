@@ -1,7 +1,7 @@
 // Chord annotations are harmonic events, distinct from individual sounding notes.
 // Tonal supplies the chord dictionary and transposition; do not infer harmony
 // from arbitrary subsets of notes, or silently treat unknown symbols as triads.
-import {mod} from './theory.mjs?v=20261206-harmony';
+import {mod} from './theory.mjs?v=20261206-harmony2';
 
 export function beatPosition(beat){
   return {bar:beat?.voice?.bar?.masterBar?.index??beat?.voice?.bar?.index??0,
@@ -32,7 +32,9 @@ export function chordAtBeat(events,beat){
 export function normalizeChordSymbol(name){
   return String(name).trim().replace(/♯/g,'#').replace(/♭/g,'b')
     .replace(/Δ/g,'maj').replace(/−/g,'-').replace(/ø7/g,'m7b5').replace(/ø/g,'m7b5')
-    .replace(/°/g,'dim');
+    .replace(/°/g,'dim')
+    // alphaTab's MusicXML importer spells major sevenths 7M (e.g. G7M).
+    .replace(/([mM]?)7M(?=$|[/(])/,(_,minor)=>minor==='m'?'mMaj7':'maj7');
 }
 export function interpretChord(event,semitones,tonal){
   if(!event)return null;
@@ -43,7 +45,8 @@ export function interpretChord(event,semitones,tonal){
     const shift=tonal.Interval.fromSemitones(semitones);
     const transpose=note=>semitones?tonal.Note.transpose(note,shift):note;
     const notes=parsed.notes.map(transpose);
-    const bass=parsed.bass?transpose(parsed.bass):null;
+    const sourceBass=parsed.bass||name.match(/\/([A-G][#b]*)$/)?.[1];
+    const bass=sourceBass?transpose(sourceBass):null;
     if(bass&&!notes.some(n=>tonal.Note.chroma(n)===tonal.Note.chroma(bass)))notes.push(bass);
     return {name:semitones?tonal.Chord.transpose(name,shift):source,notes,
       pcs:[...new Set(notes.map(n=>tonal.Note.chroma(n)).filter(Number.isInteger))],

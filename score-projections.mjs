@@ -1,4 +1,4 @@
-import {transposeSignature,transposePitch} from './theory.mjs?v=20261206-harmony';
+import {transposeSignature,transposePitch} from './theory.mjs?v=20261206-harmony2';
 // Pure projection policies. Strings are indexed high to low in the lab.
 // alphaTab numbers strings in the opposite direction.
 export function inferFingering(pitches,tuning,maxFret=18){

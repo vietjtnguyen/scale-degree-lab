@@ -1,5 +1,5 @@
 import {scoreGeometry,hitScore} from './score-hit-testing.mjs?v=20261206-note-names';
-import {scoreNoteName,placeNoteLabels,isNoteNameShortcut} from './note-labels.mjs?v=20261206-note-names';
+import {scoreNoteName,sourceNoteName,placeNoteLabels,isNoteNameShortcut} from './note-labels.mjs?v=20261206-linked-note-names';
 import {buildProjection,PROJECTION_VIEWS} from './score-projections.mjs?v=20261206-hover-fix';
 import {setupPanels} from './panels.mjs?v=20261206-hover-fix';
 import {chordTimeline,chordAtBeat,interpretChord} from './harmony.mjs?v=20261206-hover-fix';
@@ -99,7 +99,9 @@ function drawScoreHighlights(overlay,items,source=false,tablature=false){
     if($('note-names').checked){
       const bar=beat?.voice?.bar;
       const tab=tablature||(source&&bar?.staff?.showStandardNotation===false);
-      labels.push({box,name:scoreNoteName(note,bar,source?midi-semitones:midi,tab)});
+      const projectionBar=score?.tracks?.[trackIndex]?.staves?.[0]?.bars?.[bar?.index]??bar;
+      const name=source?sourceNoteName(note,bar,midi,semitones,tab,projectionBar):scoreNoteName(note,bar,midi,tab);
+      labels.push({box,name});
     }
   }
   for(const {name,x,y,w,h} of placeNoteLabels(labels,overlay.clientWidth)){

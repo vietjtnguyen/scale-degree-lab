@@ -1,4 +1,4 @@
-import {degree,scoreKey,mod,LETTERS,NATURAL} from './theory.mjs';
+import {degree,scoreKey,mod,LETTERS,NATURAL,transposeSignature} from './theory.mjs';
 
 // A reading aid should reflect the engraved pitch, not the analysis key.
 // The notation model supplies its display pitch (including instrument
@@ -21,6 +21,18 @@ export function scoreNoteName(note,bar,midi,tablature=false){
   return (fifths<0?flat:sharp)[pc];
 }
 
+// Keep the original written note readable, but show the corresponding
+// pitch name in the linked projections whenever it is different.
+export function sourceNoteName(note,bar,midi,semitones=0,tablature=false,projectionBar=bar){
+  const written=scoreNoteName(note,bar,midi-semitones,tablature);
+  const projectedKey={
+    keySignature:transposeSignature(projectionBar?.keySignature,Number(projectionBar?.keySignatureType)===1,semitones),
+    keySignatureType:projectionBar?.keySignatureType
+  };
+  const linked=scoreNoteName(null,projectedKey,midi,true);
+  return written&&linked&&written!==linked?written+' → '+linked:written;
+}
+
 // Match note rows and avoid colliding with neighboring labels when possible.
 // Use the left side near a panel edge, without altering notation layout.
 export function placeNoteLabels(items,width){
@@ -28,7 +40,7 @@ export function placeNoteLabels(items,width){
   for(const item of items){
     const {box,name}=item;
     if(!name)continue;
-    const w=name.length>2?30:22,h=16,y=box.y+box.h/2-h/2;
+    const w=name.includes('→')?Math.max(38,8+name.length*6):name.length>2?30:22,h=16,y=box.y+box.h/2-h/2;
     const right=box.x+box.w+5,left=box.x-5-w;
     const candidates=[right,left,right+w+3,left-w-3,right+2*(w+3),left-2*(w+3)];
     const fits=x=>x>=0&&x+w<=width;

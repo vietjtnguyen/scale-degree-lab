@@ -41,8 +41,12 @@ body.docked main{height:100vh;height:100dvh;min-height:0;overflow:hidden}
 #app-toolbar #track{max-width:130px}.harmony-bar #key,.harmony-bar #mode{max-width:190px}.harmony-bar .color-control{gap:4px}.color-control input{margin:0;accent-color:#204d8c}
 #legend{display:flex;flex-wrap:nowrap;gap:3px;margin:0;min-width:0}
 .chip{padding:1px 5px;white-space:nowrap;font-size:11px}
-.harmony-bar{display:flex;flex-wrap:wrap;align-items:center;gap:5px 10px;padding:4px 8px;background:#fff;border-bottom:1px solid var(--border);font-size:12px;flex:none;min-width:0}
-#harmony{max-width:190px}#chord-readout{font-weight:600;min-width:0;overflow-wrap:anywhere}
+.harmony-bar{display:flex;flex-wrap:wrap;align-items:center;gap:4px 8px;padding:4px 8px;background:#fff;border-bottom:1px solid var(--border);font-size:12px;flex:none;min-width:0}
+.view-settings-title{font-weight:650;white-space:nowrap;color:#536276}
+.view-settings-group{display:flex;align-items:center;flex-wrap:wrap;gap:5px 8px;min-width:0;max-width:100%;padding-left:8px;border-left:1px solid var(--border)}
+.view-settings-group:first-of-type{padding-left:0;border-left:0}
+#chord-readout{font-weight:600;min-width:0;overflow-wrap:anywhere}
+
 #dock{flex:1;min-height:0;height:auto;width:100%;border:0;border-radius:0}
 #app-status{display:flex;flex-wrap:wrap;align-items:baseline;gap:2px 10px;padding:3px 8px;background:white;border-top:1px solid var(--border);flex:none;font-size:11px;min-width:0}
 #status,#layout-status,#readout,#detail{margin:0;min-height:0;font-size:11px;overflow-wrap:anywhere}
@@ -64,11 +68,12 @@ dialog header h2{margin:0}dialog label{margin:8px 0}dialog p{font-size:13px}dial
 .instrument text[data-label-midi].chord-tone,.instrument text[data-label-midi].linked{stroke:none!important;fill:#182336!important;opacity:1}
 #piano text.dark-key-label.chord-tone:not(.linked){fill:#fff!important}
 .chord-symbol{cursor:pointer; text-decoration:underline; text-decoration-style:dotted}
+.chord-symbol[aria-disabled="true"]{cursor:default;text-decoration:none}
 .chord-symbol:focus{outline:2px solid #204d8c}
 @media(max-width:700px){
   #app-toolbar{gap:4px;padding:4px 5px}#app-toolbar h1{font-size:14px}
   #app-toolbar label{gap:2px}#app-toolbar button,#app-toolbar select,.harmony-bar button,.harmony-bar select{min-height:28px}
-  .harmony-bar{padding:3px 5px;gap:3px 6px}#legend{gap:2px}.chip{padding:1px 3px;font-size:10px}
+  .harmony-bar{padding:3px 5px;gap:3px 6px}.view-settings-group{gap:3px 6px;padding-left:6px}#legend{gap:2px}.chip{padding:1px 3px;font-size:10px}
   #app-status{padding:2px 5px;gap:2px 6px}#status{flex-basis:100%}#app-status a{display:none}
 }
 </style>
@@ -82,16 +87,22 @@ dialog header h2{margin:0}dialog label{margin:8px 0}dialog p{font-size:13px}dial
 <label>Part <select id="track" disabled aria-label="Part"></select></label>
 <label>Transpose <select id="transpose" aria-label="Transpose derived views in semitones" title="Shift derived pitches, keys and chords, not the source score" disabled><option value="0">0 st</option></select></label>
 </header>
-<div class="harmony-bar" aria-label="Viewer settings">
-<label class="color-control"><input id="diatonic-colors" type="checkbox" checked> Diatonic colors</label>
+<div class="harmony-bar" role="group" aria-labelledby="view-settings-title">
+<span id="view-settings-title" class="view-settings-title">View Settings</span>
+<div class="view-settings-group" role="group" aria-label="Note reading aid">
 <label class="color-control" title="Show note names beside highlighted notation and tab notes (N)"><input id="note-names" type="checkbox" aria-keyshortcuts="N" autocomplete="off"> Note names (N)</label>
+</div>
+<div class="view-settings-group" role="group" aria-label="Diatonic coloring">
+<label class="color-control"><input id="diatonic-colors" type="checkbox" checked> Diatonic colors</label>
 <label>Tonic <select id="key" aria-label="Analysis tonic" title="Tonic used for scale-degree labels and colors; does not modify the score"><option value="auto">Follow score (C default)</option></select></label>
 <label>Mode <select id="mode" aria-label="Analysis mode" title="Mode used for scale-degree labels and colors; does not modify the score"><option value="auto">Follow score (Major default)</option><option value="major">Major</option><option value="minor">Natural minor</option><option value="dorian">Dorian</option><option value="phrygian">Phrygian</option><option value="lydian">Lydian</option><option value="mixolydian">Mixolydian</option><option value="locrian">Locrian</option></select></label>
-
 <div id="legend" aria-label="Scale degree colors"></div>
-<label>Harmony <select id="harmony" aria-label="Pin a chord annotation"><option value="auto">Follow score</option><option value="off">Off</option></select></label>
-<button id="pin-chord" type="button" disabled>Pin</button>
+</div>
+<div class="view-settings-group" role="group" aria-label="Harmony">
+<label class="color-control" title="Highlight the current chord's tones on the piano and fretboard"><input id="harmony" type="checkbox" checked> Highlight harmony</label>
+<button id="pin-chord" type="button" disabled title="Pin or unpin the current chord">Pin</button>
 <span id="chord-readout" aria-live="polite">No chord selected</span>
+</div>
 </div>
 <dialog id="import-dialog"><header><h2>Import score</h2><form method="dialog"><button aria-label="Close import dialog">Close</button></form></header>
 <label>Local score<input id="file" type="file" accept=".musicxml,.mxl,.xml,.gp,.gp3,.gp4,.gp5,.gpx,.gp6,.gp7,.gp8,.alphatex,.atex"></label>
@@ -108,5 +119,5 @@ dialog header h2{margin:0}dialog label{margin:8px 0}dialog p{font-size:13px}dial
 <section id="view-guitar"><h2>Guitar · concert pitch</h2><details><summary>Guitar tuning</summary><label>High to low (MIDI note numbers)<input id="tuning" value="64,59,55,50,45,40" style="max-width:280px"></label><p>Equivalent single-note positions; no automatic chord fingering.</p></details><div class="scroll"><svg id="guitar" class="instrument" role="group" aria-label="Guitar pitches"></svg></div></section>
 </div><footer id="app-status"><span id="readout" class="readout">Hover or tap a note</span><span id="detail" class="detail"></span><span id="status" role="status">Loading notation engine…</span><span id="layout-status" role="status"></span><a href="index.html">Editable sandbox</a></footer>
 </main>
-<script type="module" src="import-workspace.mjs?v=20261206-note-names"></script>
+<script type="module" src="import-workspace.mjs?v=20261206-view-groups"></script>
 </body></html>

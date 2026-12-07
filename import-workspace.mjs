@@ -25,18 +25,20 @@ function writtenChord(event){
   if(!chordCache.has(event))chordCache.set(event,interpretChord(event,semitones,tonal));
   return chordCache.get(event);
 }
+function harmonyEnabled(){return $('harmony').checked}
 function updateHarmony(){
-  const mode=$('harmony').value;
-  const event=mode==='off'?null:chordHover??pinnedChord??chordAtBeat(chords,contextBeat);
+  const enabled=harmonyEnabled();
+  const event=enabled?(chordHover??pinnedChord??chordAtBeat(chords,contextBeat)):null;
   activeChord=writtenChord(event);
-  const message=!activeChord?(mode==='off'?'Harmony off':'No chord at this position'):
+  const message=!activeChord?(!enabled?'Harmony off':'No chord at this position'):
     activeChord.name+(activeChord.notes.length?' · '+activeChord.notes.join(' '):
       activeChord.kind==='diagram'?' · imported voicing':activeChord.kind==='none'?' · no chord':
       tonalFailed?' · chord library unavailable':!tonal?' · loading chord library':' · unrecognized chord');
   $('chord-readout').textContent=message;
   $('chord-readout').title=message;
-  $('pin-chord').disabled=mode==='off'||!event;
+  $('pin-chord').disabled=!enabled||!event;
   $('pin-chord').textContent=pinnedChord?'Unpin':'Pin';
+  for(const label of document.querySelectorAll('.chord-symbol'))label.setAttribute('aria-disabled',String(!enabled));
   for(const id of ['piano','guitar']){
     const el=$(id),pcs=new Set(activeChord?.pcs??[]);
     el.classList.toggle('harmony-active',pcs.size>0);
@@ -49,20 +51,14 @@ function updateHarmony(){
 }
 function chooseChord(event){
   pinnedChord=event;chordHover=null;
-  $('harmony').value=event?String(chords.indexOf(event)):'auto';
   updateHarmony();
-}
-function populateHarmony(){
-  const el=$('harmony');el.replaceChildren(new Option('Follow score','auto'),new Option('Off','off'));
-  chords.forEach((event,i)=>{const name=writtenChord(event)?.name??event.name;el.add(new Option('M'+(event.bar+1)+' · '+name,String(i)))});
-  el.value=pinnedChord?String(chords.indexOf(pinnedChord)):'auto';
 }
 function updatePitchRange(){
   const notes=trackNotes(score?.tracks?.[trackIndex]).map(n=>n.midi+semitones);
   const low=notes.reduce((a,b)=>Math.min(a,b),48),high=notes.reduce((a,b)=>Math.max(a,b),84);
   pitchRange=[Math.max(0,low-mod(low,12)),Math.min(127,high)];
 }
-function updateChordCache(){const mode=$('harmony').value;chordCache.clear();populateHarmony();if(mode==='off')$('harmony').value='off';updateHarmony()}
+function updateChordCache(){chordCache.clear();updateHarmony()}
 
 function keyForBar(bar){
   const index=bar?.index??0;
@@ -123,7 +119,7 @@ function geometryFor(instance,source=false){
   return scoreGeometry(instance.boundsLookup??instance.renderer?.boundsLookup,note=>pitchInView(note,source));
 }
 // alphaTab's SVG chord names are text. Decorate matching, geometrically
-// associated chord labels after rendering. The harmony selector and beat
+// associated chord labels after rendering. The harmony toggle and beat
 // tracking also work when a notation engine renders labels as paths.
 function labelChords(instance,container,source){
   const lookup=instance.boundsLookup??instance.renderer?.boundsLookup;
@@ -154,14 +150,14 @@ function labelChords(instance,container,source){
     let best=null,distance=Infinity;
     for(const c of group){const dx=Math.abs(x-c.x),dy=Math.abs(y-c.y);const d=dx+dy*2;if(dx<Math.max(50,c.box.w)&&dy<150&&d<distance){best=c;distance=d}}
     if(!best)continue;
-    labelEvents.set(text,best.event);text.classList.add('chord-symbol');text.setAttribute('tabindex','0');text.setAttribute('role','button');text.setAttribute('aria-label','Pin '+name);
-    text.onkeydown=e=>{if(e.key==='Enter'||e.key===' '){e.preventDefault();chooseChord(best.event);setSelection([],best.event.beat)}};
+    labelEvents.set(text,best.event);text.classList.add('chord-symbol');text.setAttribute('tabindex','0');text.setAttribute('role','button');text.setAttribute('aria-label','Pin '+name);text.setAttribute('aria-disabled',String(!harmonyEnabled()));
+    text.onkeydown=e=>{if(harmonyEnabled()&&(e.key==='Enter'||e.key===' ')){e.preventDefault();chooseChord(best.event);setSelection([],best.event.beat)}};
   }
 }
 function collectGeometry(){geometry=geometryFor(api,true);labelChords(api,$('score'),true);highlight(selected)}
 
 function scoreHit(e,pin=false,instance=api,container=$('score')){
-  if($('harmony').value!=='off'){
+  if(harmonyEnabled()){
     const target=e.target.closest?.('text'),event=target&&labelEvents.get(target);
     if(event){
       if(pin){chooseChord(event);pinned=[];pinnedBeat=event.beat}else chordHover=event;
@@ -193,7 +189,7 @@ function changeTrack(){if(!score)return;trackIndex=Number($('track').value);cons
     if(beat.chord&&!sourceChordNames.has(beat)){const event=chordAtBeat(chords,beat);if(event?.name===beat.chord.name)sourceChordNames.set(beat,event)}
   }
   contextBeat=track.staves[0]?.bars[0]?.voices[0]?.beats[0]??null;pinnedChord=null;chordHover=null;
-  chordCache.clear();populateHarmony();redrawInstruments();setSelection([]);api.renderScore(score,[trackIndex]);renderProjections();status((score.title||'Untitled')+' · '+(track.name||'Part '+(trackIndex+1))+' · '+score.masterBars.length+' measures · '+notes.length+' pitched notes')}
+  chordCache.clear();redrawInstruments();setSelection([]);api.renderScore(score,[trackIndex]);renderProjections();status((score.title||'Untitled')+' · '+(track.name||'Part '+(trackIndex+1))+' · '+score.masterBars.length+' measures · '+notes.length+' pitched notes')}
 function loadScore(next){if(!next?.tracks?.length)throw Error('No score parts found');score=next;semitones=0;$('source-offset').hidden=true;$('transpose').value='0';$('transpose').disabled=false;$('track').replaceChildren();score.tracks.forEach((t,i)=>{const o=document.createElement('option');o.value=i;o.textContent=t.name||'Part '+(i+1);$('track').append(o)});$('track').disabled=false;$('track').value='0';changeTrack()}
 const EXAMPLE='<?xml version="1.0" encoding="UTF-8"?><score-partwise version="4.0"><work><work-title>Rhythm example</work-title></work><part-list><score-part id="P1"><part-name>Piano</part-name></score-part></part-list><part id="P1"><measure number="1"><attributes><divisions>2</divisions><key><fifths>1</fifths><mode>major</mode></key><time><beats>4</beats><beat-type>4</beat-type></time><clef><sign>G</sign><line>2</line></clef></attributes><harmony><root><root-step>G</root-step></root><kind>major-seventh</kind></harmony><note><pitch><step>G</step><octave>4</octave></pitch><duration>2</duration><type>quarter</type></note><note><pitch><step>A</step><octave>4</octave></pitch><duration>1</duration><type>eighth</type></note><note><pitch><step>B</step><octave>4</octave></pitch><duration>1</duration><type>eighth</type></note><note><rest/><duration>2</duration><type>quarter</type></note><note><pitch><step>D</step><octave>5</octave></pitch><duration>2</duration><type>quarter</type></note><note><chord/><pitch><step>B</step><octave>4</octave></pitch><duration>2</duration><type>quarter</type></note></measure><measure number="2"><harmony><root><root-step>D</root-step></root><kind>dominant</kind></harmony><note><pitch><step>F</step><alter>1</alter><octave>4</octave></pitch><duration>3</duration><type>quarter</type><dot/></note><note><pitch><step>E</step><octave>4</octave></pitch><duration>1</duration><type>eighth</type></note><note><pitch><step>G</step><octave>4</octave></pitch><duration>4</duration><type>half</type></note></measure></part></score-partwise>';
 function importBytes(bytes){return alphaTab.importer.ScoreLoader.loadScoreFromBytes(bytes)}
@@ -207,10 +203,7 @@ document.addEventListener('keydown',event=>{
   $('note-names').checked=!$('note-names').checked;
   redrawScoreHighlights();
 });
-$('harmony').onchange=()=>{
-  pinnedChord=chords[Number($('harmony').value)]??null;chordHover=null;
-  if(pinnedChord){contextBeat=pinnedChord.beat;setSelection([],contextBeat)}else updateHarmony();
-};
+$('harmony').onchange=()=>{chordHover=null;updateHarmony()};
 $('pin-chord').onclick=()=>{if(pinnedChord)chooseChord(null);else chooseChord(chordHover??chordAtBeat(chords,contextBeat))};
 $('transpose').onchange=()=>{
   const next=Number($('transpose').value);

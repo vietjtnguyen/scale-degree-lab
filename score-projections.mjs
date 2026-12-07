@@ -99,7 +99,10 @@ export function buildProjection(model,source,trackIndex,kind,tuning,settings,max
       // alphaTab 1.9 stores keys on staff bars. MasterBar's legacy setter
       // dereferences score.tracks[0].staves[0].bars before they exist.
       const keyBar=sources[0]?.bars[bi];
-      if(keyBar){
+      if(kind!=='inferred-tab'&&Number.isInteger(options.keySignature)&&Math.abs(options.keySignature)<=7){
+        // Signature override is engraving-only, defined in the derived pitch domain.
+        bar.keySignature=options.keySignature;bar.keySignatureType=0;
+      }else if(keyBar){
         bar.keySignature=transposeSignature(keyBar.keySignature,Number(keyBar.keySignatureType)===1,semitones);
         if(keyBar.keySignatureType!==undefined)bar.keySignatureType=keyBar.keySignatureType;
       }

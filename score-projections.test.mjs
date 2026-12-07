@@ -95,3 +95,24 @@ const lowGrand=pitchesFor('grand',-19);
 assert.equal(lowGrand[1].bars[0].keySignature,0);
 assert.deepEqual(lowGrand[1].bars[0].voices[0].beats[0].notes.map(n=>n.octave*12+n.tone),[45,36]);
 assert.equal(JSON.stringify(source),tabOnlyBefore);
+
+// A staff signature override affects every bar, never the notes or source.
+// A fixed override is not shifted again by the transpose control.
+const multi=JSON.parse(tabOnlyBefore);
+multi.masterBars.push({...multi.masterBars[0]});
+multi.tracks[0].staves[0].bars.push({...multi.tracks[0].staves[0].bars[0],keySignature:-3,keySignatureType:1});
+const unchanged=JSON.stringify(multi);
+const projected=(kind,options)=>buildProjection(model,multi,0,kind,t,{},18,options).score.tracks[0].staves;
+const values=staves=>staves.flatMap(s=>s.bars.flatMap(b=>b.voices.flatMap(v=>v.beats.flatMap(e=>e.notes.map(n=>n.octave*12+n.tone)))));
+for(const kind of ['grand','gstaff']){
+  const follow=projected(kind,{semitones:5});
+  for(const fifths of [-7,0,7]){
+    const override=projected(kind,{semitones:5,keySignature:fifths});
+    assert.ok(override.every(s=>s.bars.every(b=>b.keySignature===fifths&&b.keySignatureType===0)));
+    assert.deepEqual(values(override),values(follow));
+  }
+  const reset=projected(kind,{semitones:5,keySignature:null});
+  assert.deepEqual(reset,follow);
+}
+assert.deepEqual(projected('inferred-tab',{semitones:5,keySignature:7}),projected('inferred-tab',{semitones:5}));
+assert.equal(JSON.stringify(multi),unchanged);

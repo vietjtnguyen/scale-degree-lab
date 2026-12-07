@@ -53,3 +53,24 @@ assert.equal(transposePitch(60,43),103);
 assert.equal(transposePitch(84,44),null);
 assert.equal(scoreKey(1,0,-19).root,'C');
 assert.equal(scoreKey(1,0,17).root,'C');
+
+// Each rotation maps to the exact same written major signature, including
+// enharmonic spellings (C-sharp versus D-flat, E-sharp versus F).
+const {MODE_LABELS,modalSignatures,modalSignature,modalTonicForMode}=await import('./theory.mjs');
+for(const mode of Object.keys(MODE_LABELS)){
+  const signatures=modalSignatures(mode);
+  assert.equal(signatures.length,15);
+  for(const {major,tonic,fifths} of signatures){
+    const spellings=key=>key.scale.map(n=>n.name).sort();
+    assert.deepEqual(spellings(makeKey(tonic,mode)),spellings(makeKey(major,'major')));
+    assert.equal(modalSignature(tonic,mode).fifths,fifths);
+  }
+}
+assert.equal(modalSignature('D','dorian').fifths,0);
+assert.equal(modalSignature('A','minor').fifths,0);
+assert.equal(modalSignature('C','dorian').fifths,-2);
+assert.equal(modalSignature('C#','major').fifths,7);
+assert.equal(modalSignature('Db','major').fifths,-5);
+assert.equal(modalSignature('E#','phrygian').fifths,7);
+assert.equal(modalSignature('C','auto'),null);
+assert.equal(modalTonicForMode('Cb','locrian'),'B');

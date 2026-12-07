@@ -50,3 +50,20 @@ export function analysisKey(followed,tonic='auto',mode='auto'){
 export function diatonicFill(midi,key,enabled,neutral){
   return enabled?(color(midi,key)??neutral):neutral;
 }
+
+// A conventional signature is the relative major of a diatonic mode.
+// Enumerate its exact spellings rather than conflating enharmonic tonics.
+export const MODE_LABELS={major:'Major',dorian:'Dorian',phrygian:'Phrygian',lydian:'Lydian',mixolydian:'Mixolydian',minor:'Natural minor',locrian:'Locrian'};
+export function modalSignatures(mode){
+  const degreeIndex=Object.keys(MODE_LABELS).indexOf(mode);
+  if(degreeIndex<0)return [];
+  return TONICS.map((major,i)=>({major,fifths:i-7,
+    tonic:makeKey(major,'major').scale[degreeIndex].name.replace('♭','b').replace('♯','#')}));
+}
+export function modalSignature(tonic,mode){
+  return modalSignatures(mode).find(key=>key.tonic===tonic)??null;
+}
+export function modalTonicForMode(tonic,mode){
+  const keys=modalSignatures(mode);
+  return (keys.find(k=>k.tonic===tonic)??keys.find(k=>rootPc(k.tonic)===rootPc(tonic))??keys.find(k=>k.tonic==='C'))?.tonic??'C';
+}

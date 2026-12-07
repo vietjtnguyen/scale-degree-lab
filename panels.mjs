@@ -1,18 +1,49 @@
 import {instrumentSize} from './panel-sizing.mjs';
+import {MODE_LABELS,modalSignatures,modalSignature,modalTonicForMode} from './theory.mjs?v=20261207-staff-keys';
 // Dockview owns layout, resizing, drag/drop and serialization.
 // Each current view is a singleton: move its DOM, never clone its renderer.
 const CDN='https://cdn.jsdelivr.net/npm/dockview@8.8.2/';
-const STORAGE='scale-degree-lab.dock.v1';
+const STORAGE='scale-degree-lab.dock.v1',STAFF_STORAGE='scale-degree-lab.staff-keys.v1';
 const VIEWS={notation:'Source score',grand:'Grand staff',gstaff:'Guitar staff', 'inferred-tab':'Inferred tab',piano:'Piano',guitar:'Guitar fretboard'};
 const isScoreView=v=>v!=='piano'&&v!=='guitar';
 const ZOOMS=[50,75,100,125,150,200];
 const $=id=>document.getElementById(id);
 const validView=v=>Object.prototype.hasOwnProperty.call(VIEWS,v);
 const validZoom=z=>ZOOMS.includes(Number(z))?Number(z):100;
-export async function setupPanels({onScoreScale}){
+export async function setupPanels({onScoreScale,onStaffKey}){
   const host=$('dock'),parking=$('view-parking'),toolbar=$('panel-toolbar');
   const views=new Map(Object.keys(VIEWS).map(v=>[v,$('view-'+v)]));
-  const panels=new Map();
+  const panels=new Map(),staffKeys=new Map();
+  const isStaff=v=>v==='grand'||v==='gstaff';
+  const defaultKey=()=>({mode:'auto',tonic:'C'});
+  const keyFor=v=>staffKeys.get(v)??defaultKey();
+  const normalizeKey=key=>Object.hasOwn(MODE_LABELS,key?.mode)?{mode:key.mode,tonic:modalTonicForMode(key.tonic??'C',key.mode)}:defaultKey();
+  function staffKeyControls(onChange){
+    const element=document.createElement('div');element.className='staff-key-controls';
+    const label=document.createElement('span');label.textContent='Signature';
+    const mode=document.createElement('select');mode.setAttribute('aria-label','Staff signature mode');mode.title='Choose the diatonic mode for the written key signature (not analysis or transposition)';
+    mode.add(new Option('Follow score','auto'));
+    for(const [value,name] of Object.entries(MODE_LABELS))mode.add(new Option(name,value));
+    const tonic=document.createElement('select');tonic.setAttribute('aria-label','Staff signature tonic');
+    const summary=document.createElement('span');summary.className='signature-summary';
+    const pretty=s=>s.replace('b','♭').replace('#','♯');
+    function update(key){
+      mode.value=key.mode;tonic.replaceChildren();tonic.disabled=key.mode==='auto';
+      if(tonic.disabled){tonic.add(new Option('—',''));summary.textContent='';return}
+      for(const item of modalSignatures(key.mode))tonic.add(new Option(pretty(item.tonic),item.tonic));
+      tonic.value=key.tonic;const sig=modalSignature(key.tonic,key.mode);
+      summary.textContent=pretty(sig.major)+' major · '+(sig.fifths===0?'0':Math.abs(sig.fifths)+(sig.fifths<0?'♭':'♯'));
+      summary.title='Relative major and number of accidentals in the written key signature';
+    }
+    mode.onchange=()=>onChange(normalizeKey({mode:mode.value,tonic:tonic.value||'C'}));
+    tonic.onchange=()=>onChange(normalizeKey({mode:mode.value,tonic:tonic.value}));
+    element.append(label,mode,tonic,summary);return {element,update};
+  }
+  function setStaffKey(view,key){
+    staffKeys.set(view,key);onStaffKey(view,modalSignature(key.tonic,key.mode)?.fifths??null);
+    try{localStorage.setItem(STAFF_STORAGE,JSON.stringify(Object.fromEntries(staffKeys)))}catch{}
+  }
+  try{const saved=JSON.parse(localStorage.getItem(STAFF_STORAGE));for(const view of ['grand','gstaff'])if(saved?.[view])setStaffKey(view,normalizeKey(saved[view]))}catch{}
   let api,restoring=false,serial=0;
   const announce=message=>{$('layout-status').textContent=message};
   const save=()=>{if(!restoring&&api){try{localStorage.setItem(STORAGE,JSON.stringify(api.toJSON()))}catch{announce('Layout storage unavailable; changes still work.')}}};
@@ -27,6 +58,8 @@ export async function setupPanels({onScoreScale}){
     const isScore=isScoreView(p.view);
     p.fitControl.hidden=isScore;
     p.tuningButton.hidden=p.view!=='guitar';
+    p.staffKey.element.hidden=!isStaff(p.view);
+    if(isStaff(p.view))p.staffKey.update(keyFor(p.view));
     p.fitInput.checked=p.fit;
     p.zoomSelect.disabled=!isScore&&p.fit;
     p.zoomSelect.title=isScore?'Notation scale (staff reflows to panel width)':p.fit?'Turn off Fit to use a fixed zoom':'Fixed instrument zoom';
@@ -50,7 +83,7 @@ export async function setupPanels({onScoreScale}){
     p.resizeObserver.observe(viewport);
     p.viewObserver.observe(viewport.querySelector('svg'),{attributes:true,attributeFilter:['viewBox']});
   }
-  function parameters(p){return {view:p.view,zoom:p.zoom,fit:p.fit}}
+  function parameters(p){return {view:p.view,zoom:p.zoom,fit:p.fit,...(isStaff(p.view)?{staffKey:keyFor(p.view)}:{})}}
   function mount(p){
     p.body.replaceChildren(views.get(p.view));
     p.select.value=p.view;p.zoomSelect.value=String(p.zoom);
@@ -82,7 +115,8 @@ export async function setupPanels({onScoreScale}){
       this.tuningButton=document.createElement('button');this.tuningButton.type='button';this.tuningButton.className='tuning-button';
       this.tuningButton.textContent='Tuning…';this.tuningButton.title='Guitar tuning';this.tuningButton.setAttribute('aria-label','Guitar tuning');
       this.tuningButton.hidden=true;this.tuningButton.onclick=()=>$('guitar-tuning-dialog').showModal();
-      controls.append(this.select,this.fitControl,this.zoomSelect,this.tuningButton,max);
+      this.staffKey=staffKeyControls(key=>{if(!isStaff(this.view))return;setStaffKey(this.view,key);this.staffKey.update(key);this.api.updateParameters(parameters(this));save()});
+      controls.append(this.select,this.fitControl,this.zoomSelect,this.staffKey.element,this.tuningButton,max);
       this.body=document.createElement('div');this.body.className='panel-body';
       this.element.append(controls,this.body);
       this.resizeObserver=new ResizeObserver(()=>applyScale(this));
@@ -105,6 +139,7 @@ export async function setupPanels({onScoreScale}){
       if(!this.view)throw Error('No unused view for panel');
       this.zoom=validZoom(params.params?.zoom);
       this.fit=params.params?.fit!==false;
+      if(isStaff(this.view)&&!staffKeys.has(this.view)&&params.params?.staffKey)setStaffKey(this.view,normalizeKey(params.params.staffKey));
       panels.set(this.id,this);mount(this);refreshAdd();
     }
     dispose(){
@@ -117,7 +152,7 @@ export async function setupPanels({onScoreScale}){
     if(!validView(view)||[...panels.values()].some(p=>p.view===view))return;
     let id;do{id='view-'+(++serial)}while(api.getPanel(id));
     const position=reference?{referencePanel:reference.id,direction}:undefined;
-    return api.addPanel({id,component:'music-view',title:VIEWS[view],params:{view,zoom:100,fit:true},renderer:'always',position});
+    return api.addPanel({id,component:'music-view',title:VIEWS[view],params:{view,zoom:100,fit:true,...(isStaff(view)?{staffKey:keyFor(view)}:{})},renderer:'always',position});
   }
   function consolidateSource(){
     for(const p of [...panels.values()]){
@@ -129,10 +164,11 @@ export async function setupPanels({onScoreScale}){
       }
     }
   }
-  function defaults(){
+  function defaults(resetSignatures=false){
     restoring=true;
     try{
       api.clear();
+      if(resetSignatures)for(const view of ['grand','gstaff'])setStaffKey(view,defaultKey());
       const notation=add('notation');
       if(matchMedia('(max-width:700px)').matches){
         for(const view of ['grand','gstaff','inferred-tab','piano','guitar'])add(view,'within',notation);notation.api.setActive();
@@ -156,7 +192,7 @@ export async function setupPanels({onScoreScale}){
     if(!loaded)defaults();
     api.onDidLayoutChange(save);
     $('add-panel').onclick=()=>{add($('add-view').value,$('dock-direction').value);refreshAdd();save()};
-    $('reset-layout').onclick=defaults;
+    $('reset-layout').onclick=()=>defaults(true);
     refreshAdd();save();
     $('open-layout').disabled=false;
     return api;
@@ -164,6 +200,7 @@ export async function setupPanels({onScoreScale}){
     restoring=true;
     try{api?.dispose()}catch{}
     for(const node of views.values()){parking.append(node);const svg=node.querySelector('.instrument');if(svg){svg.style.removeProperty('width');svg.style.removeProperty('height');svg.style.removeProperty('min-width');svg.style.removeProperty('max-width');svg.setAttribute('preserveAspectRatio','xMidYMid meet')}}
+    for(const view of ['grand','gstaff']){const controls=staffKeyControls(key=>{setStaffKey(view,key);controls.update(key)});controls.update(keyFor(view));views.get(view).querySelector('h2').after(controls.element)}
     parking.classList.remove('parked');document.body.classList.remove('docked');host.hidden=true;toolbar.hidden=true;
     announce('Docking unavailable; using stacked views. '+(e?.message??String(e)));
     return null;

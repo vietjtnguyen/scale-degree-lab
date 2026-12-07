@@ -27,3 +27,19 @@ assert.equal(degree(64,makeKey('G','major')).degree,6);
 assert.deepEqual(tuningForInput('64,59,55,50,45,40'),[64,59,55,50,45,40]);
 for(const bad of ['64,59,55,50,45','64,59,55,50,45,','64,59,55,50,45,-1','64,59,55,50,45,104'])assert.equal(tuningForInput(bad),null);
 console.log('Theory tests passed');
+
+
+// Viewer analysis state follows the score's tonic and mode independently.
+const {scoreKey,analysisKey,diatonicFill}=await import('./theory.mjs');
+const gMajor=scoreKey(1,0),am=scoreKey(0,1),bm=scoreKey(0,1,2);
+assert.equal(gMajor.root,'G');assert.equal(gMajor.mode,'major');
+assert.equal(am.root,'A');assert.equal(am.mode,'minor');
+assert.equal(bm.root,'B');assert.equal(bm.mode,'minor');
+assert.equal(analysisKey(bm).root,'B');
+assert.equal(analysisKey(bm,'D').mode,'minor');
+assert.equal(analysisKey(bm,'auto','dorian').root,'B');
+assert.equal(analysisKey(bm,'auto','dorian').mode,'dorian');
+assert.equal(analysisKey(bm,'C','major').pc,0);
+assert.notEqual(diatonicFill(60,analysisKey(gMajor,'C','major'),true,'#fff'),'#fff');
+assert.equal(diatonicFill(60,analysisKey(gMajor,'C','major'),false,'#fff'),'#fff');
+assert.equal(diatonicFill(61,analysisKey(gMajor,'C','major'),true,'#283345'),'#283345');

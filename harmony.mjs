@@ -1,7 +1,7 @@
 // Chord annotations are harmonic events, distinct from individual sounding notes.
 // Tonal supplies the chord dictionary and transposition; do not infer harmony
 // from arbitrary subsets of notes, or silently treat unknown symbols as triads.
-import {mod} from './theory.mjs?v=20261206-harmony2';
+import {mod} from './theory.mjs?v=20261206-viewer-settings';
 
 export function beatPosition(beat){
   return {bar:beat?.voice?.bar?.masterBar?.index??beat?.voice?.bar?.index??0,

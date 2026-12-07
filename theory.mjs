@@ -29,3 +29,17 @@ export function transposePitch(midi,semitones){
   const m=midi+semitones;
   return Number.isInteger(m)&&m>=0&&m<=127?m:null;
 }
+
+// Follow tonic and mode independently. The score key is in the derived
+// concert-pitch domain, while an explicit viewer override never transposes it.
+export function scoreKey(fifths,keySignatureType,semitones=0){
+  const minor=Number(keySignatureType)===1;
+  const shifted=transposeSignature(fifths,minor,semitones);
+  return makeKey((minor?MINOR:TONICS)[shifted+7],minor?'minor':'major');
+}
+export function analysisKey(followed,tonic='auto',mode='auto'){
+  return makeKey(tonic==='auto'?followed.root:tonic,mode==='auto'?followed.mode:mode);
+}
+export function diatonicFill(midi,key,enabled,neutral){
+  return enabled?(color(midi,key)??neutral):neutral;
+}

@@ -1,9 +1,9 @@
-import {buildProjection,PROJECTION_VIEWS} from './score-projections.mjs';
-import {setupPanels} from './panels.mjs';
-import {chordTimeline,chordAtBeat,interpretChord} from './harmony.mjs';
+import {buildProjection,PROJECTION_VIEWS} from './score-projections.mjs?v=20261206-harmony';
+import {setupPanels} from './panels.mjs?v=20261206-harmony';
+import {chordTimeline,chordAtBeat,interpretChord} from './harmony.mjs?v=20261206-harmony';
 const BASE='https://cdn.jsdelivr.net/npm/@coderline/alphatab@1.9.0/dist/';
 const $=id=>document.getElementById(id);
-import {mod,COLORS,STEPS,LETTERS,NATURAL,TONICS,MINOR,ROOTS,makeKey,degree,pitchName,color,tuningForInput,transposeSignature,transposePitch} from './theory.mjs';
+import {mod,COLORS,STEPS,LETTERS,NATURAL,TONICS,MINOR,ROOTS,makeKey,degree,pitchName,color,tuningForInput,transposeSignature,transposePitch} from './theory.mjs?v=20261206-harmony';
 for(let semitones=-12;semitones<=12;semitones++)if(semitones)$('transpose').add(new Option((semitones>0?'+':'')+semitones+' st',String(semitones)));
 for(const option of [...$('transpose').options].sort((a,b)=>Number(a.value)-Number(b.value)))$('transpose').append(option);
 $('transpose').value='0';

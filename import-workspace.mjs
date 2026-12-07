@@ -1,7 +1,7 @@
 import {scoreGeometry,hitScore} from './score-hit-testing.mjs?v=20261206-note-names';
 import {scoreNoteName,sourceNoteName,placeNoteLabels,isNoteNameShortcut} from './note-labels.mjs?v=20261206-linked-note-names';
 import {buildProjection,PROJECTION_VIEWS} from './score-projections.mjs?v=20261206-hover-fix';
-import {setupPanels} from './panels.mjs?v=20261206-hover-fix';
+import {setupPanels} from './panels.mjs?v=20261207-fretboard';
 import {chordTimeline,chordAtBeat,interpretChord} from './harmony.mjs?v=20261206-transpose-input';
 const BASE='https://cdn.jsdelivr.net/npm/@coderline/alphatab@1.9.0/dist/';
 const $=id=>document.getElementById(id);
@@ -9,6 +9,7 @@ import {mod,COLORS,STEPS,LETTERS,NATURAL,TONICS,MINOR,ROOTS,makeKey,degree,pitch
 $('transpose').value='0';
 $('open-import').onclick=()=>$('import-dialog').showModal();
 $('open-layout').onclick=()=>$('layout-dialog').showModal();
+$('open-tuning-fallback').onclick=()=>$('guitar-tuning-dialog').showModal();
 for(const root of ROOTS){const o=document.createElement('option');o.value=root;o.textContent=root;$('key').append(o)}
 // alphaTab owns the imported musical model and layout; the lab owns only
 // selection, harmonic analysis, and projections of sounding pitches.
@@ -84,7 +85,26 @@ function svg(parent,tag,attrs={},label){const e=document.createElementNS('http:/
 function setup(id,w,h){const p=$(id);p.replaceChildren();p.setAttribute('viewBox','0 0 '+w+' '+h);return p}
 function drawLegend(){const el=$('legend');el.replaceChildren();for(const d of analysis.scale){const c=document.createElement('span');c.className='chip';c.style.background=colorsEnabled()?COLORS[d.degree-1]:'#f2f4f6';c.textContent=d.degree+' · '+d.name;el.append(c)}}
 function drawPiano(){const [low,high]=pitchRange,white=[],black=[];let x=9;for(let m=low;m<=high;m++){if(NATURAL.includes(mod(m,12))){white.push({m,x});x+=28}else if(x>0)black.push({m,x:x-9})}const p=setup('piano',Math.max(x+9,28),112);for(const {m,x} of white){svg(p,'rect',{x,y:0,width:28,height:108,rx:2,stroke:'#8490a0',fill:noteFill(m,'#fff'),'data-midi':m});svg(p,'text',{x:x+14,y:100,'text-anchor':'middle','font-size':9,'pointer-events':'none','data-label-midi':m},pitchName(m,analysis));if(degree(m,analysis))svg(p,'text',{x:x+14,y:85,'text-anchor':'middle','font-size':10,'pointer-events':'none','data-label-midi':m},degree(m,analysis).degree)}for(const {m,x} of black){svg(p,'rect',{x,y:0,width:18,height:65,rx:2,stroke:'#263246',fill:noteFill(m,'#283345'),'data-midi':m,'data-dark-key':'true'});if(degree(m,analysis))svg(p,'text',{x:x+9,y:56,'text-anchor':'middle','font-size':9,'pointer-events':'none','data-label-midi':m,fill:colorsEnabled()?'#182336':'#fff',class:colorsEnabled()?'':'dark-key-label'},degree(m,analysis).degree)}}
-function drawGuitar(){const p=setup('guitar',1000,190),w=50,left=50;for(let f=0;f<=18;f++){const x=left+(f+.5)*w;svg(p,'text',{x,y:14,'font-size':11,'text-anchor':'middle'},f);svg(p,'line',{x1:left+f*w,x2:left+f*w,y1:20,y2:174,stroke:'#b5a899','stroke-width':f===1?3:1})}for(let s=0;s<6;s++){const y=32+s*26;svg(p,'text',{x:42,y:y+4,'font-size':10,'text-anchor':'end'},pitchName(tuning[s],analysis));svg(p,'line',{x1:left,x2:1000,y1:y,y2:y,stroke:'#9c8c7a'});for(let f=0;f<=18;f++){const m=tuning[s]+f,x=left+(f+.5)*w,d=degree(m,analysis);svg(p,'circle',{cx:x,cy:y,r:10,fill:noteFill(m,'#eee9e1'),stroke:'#9b9b9b','data-midi':m});svg(p,'text',{x,y:y+3.5,'text-anchor':'middle','font-size':10,'pointer-events':'none','data-label-midi':m},d?.degree??'·')}}}
+function drawGuitar(){
+  const width=1000,height=183,first=64,last=979,step=(last-first)/18;
+  const left=first-step/2,right=998,p=setup('guitar',width,height);
+  for(let f=0;f<=18;f++){
+    const x=first+f*step,boundary=x-step/2;
+    svg(p,'text',{x,y:13,'font-size':13,'font-weight':600,'text-anchor':'middle'},f);
+    svg(p,'line',{x1:boundary,x2:boundary,y1:18,y2:181,stroke:'#b5a899','stroke-width':f===1?3:1});
+  }
+  svg(p,'line',{x1:right,x2:right,y1:18,y2:181,stroke:'#b5a899'});
+  for(let s=0;s<6;s++){
+    const y=31+s*27;
+    svg(p,'text',{x:left-5,y,'font-size':13,'font-weight':500,'text-anchor':'end','dominant-baseline':'central'},pitchName(tuning[s],analysis));
+    svg(p,'line',{x1:left,x2:right,y1:y,y2:y,stroke:'#9c8c7a'});
+    for(let f=0;f<=18;f++){
+      const m=tuning[s]+f,x=first+f*step,d=degree(m,analysis);
+      svg(p,'ellipse',{cx:x,cy:y,rx:17,ry:11.5,fill:noteFill(m,'#eee9e1'),stroke:'#9b9b9b','data-midi':m});
+      svg(p,'text',{x,y,'text-anchor':'middle','dominant-baseline':'central','font-size':15,'font-weight':600,'pointer-events':'none','data-label-midi':m},d?.degree??'·');
+    }
+  }
+}
 function redrawInstruments(){drawLegend();drawPiano();drawGuitar();highlight(selected)}
 function drawScoreHighlights(overlay,items,source=false,tablature=false){
   const pitches=new Set(selected),labels=[];

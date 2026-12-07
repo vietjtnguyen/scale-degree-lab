@@ -26,6 +26,7 @@ export async function setupPanels({onScoreScale}){
   function updateControls(p){
     const isScore=isScoreView(p.view);
     p.fitControl.hidden=isScore;
+    p.tuningButton.hidden=p.view!=='guitar';
     p.fitInput.checked=p.fit;
     p.zoomSelect.disabled=!isScore&&p.fit;
     p.zoomSelect.title=isScore?'Notation scale (staff reflows to panel width)':p.fit?'Turn off Fit to use a fixed zoom':'Fixed instrument zoom';
@@ -78,7 +79,10 @@ export async function setupPanels({onScoreScale}){
       this.fitInput=document.createElement('input');this.fitInput.type='checkbox';this.fitInput.setAttribute('aria-label','Auto fit instrument');
       this.fitControl.append(this.fitInput,document.createTextNode('Fit'));
       const max=document.createElement('button');max.type='button';max.textContent='⛶';max.title='Maximize / restore';max.setAttribute('aria-label','Maximize or restore panel');
-      controls.append(this.select,this.fitControl,this.zoomSelect,max);
+      this.tuningButton=document.createElement('button');this.tuningButton.type='button';this.tuningButton.className='tuning-button';
+      this.tuningButton.textContent='Tuning…';this.tuningButton.title='Guitar tuning';this.tuningButton.setAttribute('aria-label','Guitar tuning');
+      this.tuningButton.hidden=true;this.tuningButton.onclick=()=>$('guitar-tuning-dialog').showModal();
+      controls.append(this.select,this.fitControl,this.zoomSelect,this.tuningButton,max);
       this.body=document.createElement('div');this.body.className='panel-body';
       this.element.append(controls,this.body);
       this.resizeObserver=new ResizeObserver(()=>applyScale(this));

@@ -1,3 +1,4 @@
+import {paintStaffLanes} from './staff-lanes.mjs?v=20261207-lanes';
 import {scoreGeometry,hitScore} from './score-hit-testing.mjs?v=20261206-note-names';
 import {scoreNoteName,sourceNoteName,placeNoteLabels,isNoteNameShortcut} from './note-labels.mjs?v=20261206-linked-note-names';
 import {buildProjection,PROJECTION_VIEWS} from './score-projections.mjs?v=20261207-staff-keys';
@@ -75,6 +76,10 @@ function updatePitchRange(){
 }
 function updateChordCache(){chordCache.clear();updateHarmony()}
 
+function analysisForMeasure(index){
+  const b=score?.tracks?.[trackIndex]?.staves?.[0]?.bars?.[index];
+  return analysisKey(scoreKey(b?.keySignature,b?.keySignatureType,semitones),$('key').value,$('mode').value);
+}
 function keyForBar(bar){
   const index=bar?.index??0;
   const b=score?.tracks?.[trackIndex]?.staves?.[0]?.bars?.[index];
@@ -190,7 +195,20 @@ function labelChords(instance,container,source){
     text.onkeydown=e=>{if(harmonyEnabled()&&(e.key==='Enter'||e.key===' ')){e.preventDefault();chooseChord(best.event);setSelection([],best.event.beat)}};
   }
 }
-function collectGeometry(){geometry=geometryFor(api,true);labelChords(api,$('score'),true);highlight(selected)}
+function drawStaffLanes(instance,container,source=false){
+  if(!instance)return;
+  paintStaffLanes(container,instance.boundsLookup??instance.renderer?.boundsLookup,analysisForMeasure,{enabled:colorsEnabled(),semitones:source?semitones:0});
+}
+function redrawStaffLanes(){
+  drawStaffLanes(api,$('score'),true);
+  for(const id of ['grand','gstaff'])drawStaffLanes(projectionApis.get(id),$(id+'-score'));
+}
+function watchStaffLanes(instance,container,source=false){
+  let pending=0;
+  const observer=new ResizeObserver(()=>{cancelAnimationFrame(pending);pending=requestAnimationFrame(()=>drawStaffLanes(instance,container,source))});
+  observer.observe(container);
+}
+function collectGeometry(){geometry=geometryFor(api,true);labelChords(api,$('score'),true);drawStaffLanes(api,$('score'),true);highlight(selected)}
 
 function scoreHit(e,pin=false,instance=api,container=$('score')){
   if(harmonyEnabled()){
@@ -230,8 +248,8 @@ function loadScore(next,id,restore=false){if(!next?.tracks?.length)throw Error('
 const EXAMPLE='<?xml version="1.0" encoding="UTF-8"?><score-partwise version="4.0"><work><work-title>Rhythm example</work-title></work><part-list><score-part id="P1"><part-name>Piano</part-name></score-part></part-list><part id="P1"><measure number="1"><attributes><divisions>2</divisions><key><fifths>1</fifths><mode>major</mode></key><time><beats>4</beats><beat-type>4</beat-type></time><clef><sign>G</sign><line>2</line></clef></attributes><harmony><root><root-step>G</root-step></root><kind>major-seventh</kind></harmony><note><pitch><step>G</step><octave>4</octave></pitch><duration>2</duration><type>quarter</type></note><note><pitch><step>A</step><octave>4</octave></pitch><duration>1</duration><type>eighth</type></note><note><pitch><step>B</step><octave>4</octave></pitch><duration>1</duration><type>eighth</type></note><note><rest/><duration>2</duration><type>quarter</type></note><note><pitch><step>D</step><octave>5</octave></pitch><duration>2</duration><type>quarter</type></note><note><chord/><pitch><step>B</step><octave>4</octave></pitch><duration>2</duration><type>quarter</type></note></measure><measure number="2"><harmony><root><root-step>D</root-step></root><kind>dominant</kind></harmony><note><pitch><step>F</step><alter>1</alter><octave>4</octave></pitch><duration>3</duration><type>quarter</type><dot/></note><note><pitch><step>E</step><octave>4</octave></pitch><duration>1</duration><type>eighth</type></note><note><pitch><step>G</step><octave>4</octave></pitch><duration>4</duration><type>half</type></note></measure></part></score-partwise>';
 function importBytes(bytes){return alphaTab.importer.ScoreLoader.loadScoreFromBytes(bytes)}
 $('track').onchange=()=>changeTrack();
-$('key').onchange=$('mode').onchange=()=>{analysis=keyForBar(activeBar);redrawInstruments();setSelection(selected);saveSettings()};
-$('diatonic-colors').onchange=()=>{redrawInstruments();saveSettings()};
+$('key').onchange=$('mode').onchange=()=>{analysis=keyForBar(activeBar);redrawInstruments();redrawStaffLanes();setSelection(selected);saveSettings()};
+$('diatonic-colors').onchange=()=>{redrawInstruments();redrawStaffLanes();saveSettings()};
 $('note-names').onchange=()=>{redrawScoreHighlights();saveSettings()};
 document.addEventListener('keydown',event=>{
   if(!isNoteNameShortcut(event,!!document.querySelector('dialog[open]')))return;
@@ -290,7 +308,8 @@ function initProjection(id){
   try{
     const instance=new alphaTab.AlphaTabApi(container,{core:{engine:'svg',fontDirectory:BASE+'font/',useWorkers:false,enableLazyLoading:false,includeNoteBounds:true},display:{scale:scoreScales.get(id)??1},notation:{rhythmMode:2},player:{enablePlayer:false}});
     projectionApis.set(id,instance);
-    instance.postRenderFinished.on(()=>{projectionGeometry.set(id,geometryFor(instance));labelChords(instance,container,false);drawProjectionHighlights()});
+    instance.postRenderFinished.on(()=>{projectionGeometry.set(id,geometryFor(instance));labelChords(instance,container,false);if(id!=='inferred-tab')drawStaffLanes(instance,container);drawProjectionHighlights()});
+    if(id!=='inferred-tab')watchStaffLanes(instance,container);
     instance.error.on(e=>{$(id+'-notice').textContent='Engraving error: '+(e?.message??String(e))});
     container.addEventListener('pointermove',e=>{if(e.pointerType!=='touch')scoreHit(e,false,instance,container)});
     container.addEventListener('click',e=>scoreHit(e,true,instance,container));
@@ -307,6 +326,7 @@ try{
   alphaTab=await import(BASE+'alphaTab.min.mjs');
   api=new alphaTab.AlphaTabApi($('score'),{core:{engine:'svg',fontDirectory:BASE+'font/',useWorkers:false,enableLazyLoading:false,includeNoteBounds:true},display:{scale:scoreScales.get('notation')??1},player:{enablePlayer:false}});
   api.postRenderFinished.on(collectGeometry);
+  watchStaffLanes(api,$('score'),true);
   for(const id of PROJECTION_VIEWS)initProjection(id);
   api.error.on(e=>status('Notation engine: '+(e?.message??String(e)),true));
   const parseRecord=record=>/\.(alphatex|atex)$/i.test(record.name)?alphaTab.importer.ScoreLoader.loadAlphaTex(new TextDecoder().decode(record.bytes)):importBytes(record.bytes);
